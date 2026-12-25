@@ -150,4 +150,36 @@ class GitRepositoryServiceTest {
             tabletCore.close()
         }
     }
+
+    @Test
+    fun drawingsTravelOnTheirOwnBranchAndLeaveTheStoryAlone() = runBlocking {
+        val root = Files.createTempDirectory("reed-git-drawings").toFile()
+        val remote = root.resolve("remote.git")
+        val worktree = root.resolve("worktree")
+        Git.init().setBare(true).setInitialBranch("main").setDirectory(remote).call().close()
+        Git.init().setInitialBranch("main").setDirectory(worktree).call().use { git ->
+            git.repository.config.apply {
+                setString("remote", "origin", "url", remote.toURI().toString())
+                save()
+            }
+        }
+        val snapshot = core.createProject("Drawn", "drawn")
+        val service = GitRepositoryService(core, allowLocalFileRemotes = true)
+        val identity = GitIdentity("Reed Test", "reed@example.invalid")
+        service.checkpoint(worktree, snapshot.project.id, "Initial project", identity)
+        service.push(worktree, token = null)
+        val before = service.status(worktree)
+
+        service.sendDrawings(worktree, null, mapOf("shot-1" to byteArrayOf(1), "shot-2" to byteArrayOf(2)), identity)
+        service.sendDrawings(worktree, null, mapOf("shot-1" to byteArrayOf(9)), identity)
+
+        assertEquals(before, service.status(worktree))
+        Git.open(remote).use { bare ->
+            val repository = bare.repository
+            fun read(path: String) = repository.open(repository.resolve("refs/heads/reed-drawings:$path")).bytes.toList()
+            assertEquals(listOf<Byte>(9), read("drawings/shot-1.png"))
+            assertEquals(listOf<Byte>(2), read("drawings/shot-2.png"))
+            assertEquals(2, bare.log().add(repository.resolve("refs/heads/reed-drawings")).call().count())
+        }
+    }
 }

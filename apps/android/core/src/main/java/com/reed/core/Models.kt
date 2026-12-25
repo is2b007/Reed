@@ -300,6 +300,7 @@ data class ProjectOverview(
     val conversations: List<ConversationRecord>,
     val characters: List<CharacterRecord>,
     val variables: List<VariableRecord>,
+    val storyboard: List<StoryboardItemRecord> = emptyList(),
 )
 
 class VersionConflictException(val expected: Long, val actual: Long) :

@@ -255,6 +255,7 @@ class ReedCore(
             conversations = snapshot.conversations.map { it.asRecord() },
             characters = snapshot.characters,
             variables = snapshot.variables,
+            storyboard = snapshot.storyboard,
         )
     }
 
