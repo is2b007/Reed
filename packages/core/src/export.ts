@@ -5,6 +5,7 @@ import type { ProjectSnapshot } from "./models.js";
 import type { ReedProject } from "./project.js";
 
 export function createProjectSnapshot(reed: ReedProject): ProjectSnapshot {
+  const storyboard = reed.listStoryboard();
   return {
     format: "reed-project",
     formatVersion: 1,
@@ -17,6 +18,8 @@ export function createProjectSnapshot(reed: ReedProject): ProjectSnapshot {
     variables: reed.listVariables(),
     partitions: reed.listPartitions(),
     reviewSnapshots: reed.listReviewSnapshots(),
+    // Left out while empty, so projects without storyboards still open in older Reed versions.
+    ...(storyboard.length > 0 ? { storyboard } : {}),
     allocations: {
       entryNumericIds: Object.fromEntries(
         reed.listConversations()

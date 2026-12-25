@@ -17,6 +17,8 @@ import {
   exportGameData,
   exportProjectJson,
   exportScreenplay,
+  exportStoryboard,
+  exportStoryboardSheets,
   exportVoicePackage,
   fetchProjectGitHub,
   initializeProjectGit,
@@ -24,6 +26,8 @@ import {
   inspectProjectGit,
   mergeProjectGitHubPullRequest,
   pushProjectGitHub,
+  readStoryboardPicture,
+  takeInStoryboardDrawings,
   reviewProjectGitHubPullRequest,
   setProjectGitRemote,
   validateProject,
@@ -51,6 +55,7 @@ const githubDeviceUrl = "https://github.com/login/device";
 const workspaceMenuItems: Array<{ id: WorkspaceId; label: string; accelerator?: string }> = [
   { id: "graph", label: "Graph", accelerator: "CommandOrControl+1" },
   { id: "beats", label: "Beats", accelerator: "CommandOrControl+2" },
+  { id: "storyboard", label: "Storyboard" },
   { id: "playtest", label: "Playtest", accelerator: "CommandOrControl+3" },
   { id: "translation", label: "Translation", accelerator: "CommandOrControl+4" },
   { id: "characters", label: "Characters", accelerator: "CommandOrControl+5" },
@@ -430,6 +435,15 @@ function registerIpc(): void {
   ipcMain.handle("reed:changes", (_event, after: number) => requireProject().getChanges(after));
   ipcMain.handle("reed:validate", () => validateProject(requireProject()));
   ipcMain.handle("reed:find", (_event, filters) => requireProject().findLines(filters));
+  ipcMain.handle("reed:storyboard-picture", async (_event, relativePath: string) => {
+    const picture = await readStoryboardPicture(requireProject().paths, String(relativePath));
+    return `data:${picture.mime};base64,${picture.bytes.toString("base64")}`;
+  });
+  ipcMain.handle("reed:choose-storyboard-picture", async () => {
+    const options = { title: "Choose a picture", properties: ["openFile"] as Array<"openFile">, filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg"] }] };
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
   ipcMain.handle("reed:review-diff", () => requireProject().getReviewDiff());
   ipcMain.handle("reed:mutate", async (_event, name: MutationName, input: unknown) => {
     const project = requireProject();
@@ -441,6 +455,9 @@ function registerIpc(): void {
       unlinkNodes: (value) => project.unlinkNodes(value), updateNode: (value) => project.updateNode(value),
       deleteNode: (value) => project.deleteNode(value), setNodeText: (value) => project.setNodeText(value),
       setLineStatus: (value) => project.setLineStatus(value), setVoiceStatus: (value) => project.setVoiceStatus(value),
+      addStoryboardItem: (value) => project.addStoryboardItem(value), updateStoryboardItem: (value) => project.updateStoryboardItem(value),
+      moveStoryboardItem: (value) => project.moveStoryboardItem(value), updateStoryboardPart: (value) => project.updateStoryboardPart(value),
+      deleteStoryboardItem: (value) => project.deleteStoryboardItem(value), setStoryboardPicture: (value) => project.setStoryboardPicture(value),
       upsertCharacter: (value) => project.upsertCharacter(value), declareVariable: (value) => project.declareVariable(value),
       approveReview: (value) => project.approveReview(String((value as { label?: string }).label ?? "Approved")),
       createBackup: (value) => project.createBackup("named", String((value as { label?: string }).label ?? "Manual")),
@@ -463,6 +480,8 @@ function registerIpc(): void {
       voiceStatuses: options.voiceStatuses as string[] | undefined,
       lineStatuses: options.lineStatuses as string[] | undefined,
     });
+    if (kind === "storyboard") return exportStoryboard(project, { outputDirectory: options.output as string | undefined });
+    if (kind === "storyboard-sheets") return exportStoryboardSheets(project, { sceneId: String(options.sceneId), language: options.language as string | undefined, outputDirectory: options.output as string | undefined });
     if (kind === "screenplay") return exportScreenplay(project, options.language as string | undefined, options.referenceLanguage as string | undefined);
     const gameFormats = {
       "game-json": "json",
@@ -528,6 +547,7 @@ function registerIpc(): void {
     await exportProjectJson(project);
     return pushProjectGitHub(project.paths.root);
   }));
+  ipcMain.handle("reed:storyboard-drawings", () => serializeGit(() => takeInStoryboardDrawings(requireGitHubProject())));
   ipcMain.handle("reed:github-pr-create", (_event, input: Parameters<typeof createProjectGitHubPullRequest>[1]) => serializeGit(async () => {
     const project = requireGitHubProject();
     await exportProjectJson(project);
@@ -666,6 +686,7 @@ void app.whenReady().then(async () => {
     projectRoot: () => reed?.paths.root ?? null,
     canPush: () => reed?.getProject().pullRequestProvider === "github",
     exportProject: async () => { if (reed) await exportProjectJson(reed); },
+    takeInDrawings: async () => reed && reed.listStoryboard().length > 0 ? (await takeInStoryboardDrawings(reed)).added.length : 0,
     serialize: serializeGit,
     publish: (state) => { if (window && !window.isDestroyed()) window.webContents.send("reed:auto-sync-changed", state); },
     persist: async (settings) => { autoSyncSettings = settings; await saveAppSettings(); },

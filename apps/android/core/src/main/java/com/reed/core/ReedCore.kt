@@ -222,6 +222,7 @@ class ReedCore(
                 insertLink(db, snapshot.project.id, it)
             }
             snapshot.reviewSnapshots.sortedBy { it.createdAt }.forEach { insertReviewSnapshot(db, it) }
+            snapshot.storyboard.forEach { insertStoryboardItem(db, it) }
             seedAllocations(db, snapshot)
             recordMutation(
                 db, snapshot.project.id, snapshot.project.version, "import", "project", snapshot.project.id,
@@ -254,6 +255,7 @@ class ReedCore(
             conversations = snapshot.conversations.map { it.asRecord() },
             characters = snapshot.characters,
             variables = snapshot.variables,
+            storyboard = snapshot.storyboard,
         )
     }
 
@@ -787,6 +789,7 @@ class ReedCore(
             variables = readVariables(db, projectId).sortedWith(compareBy(VariableRecord::numericId, VariableRecord::id)),
             partitions = readPartitions(db, projectId).sortedWith(compareBy(DatabasePartitionRecord::exportOrder, DatabasePartitionRecord::id)),
             reviewSnapshots = readReviewSnapshots(db, projectId).sortedWith(compareBy(ReviewSnapshotRecord::createdAt, ReviewSnapshotRecord::id)),
+            storyboard = readStoryboard(db, projectId),
             allocations = ProjectAllocationLedger(readEntryAllocations(db, projectId)),
         )
     }
@@ -819,6 +822,9 @@ class ReedCore(
         if (snapshot.scenes.any { it.partitionId !in partitionIds }) throw InvalidProjectException("Scene references a missing partition")
         if (snapshot.conversations.any { it.sceneId !in sceneIds || it.partitionId !in partitionIds }) {
             throw InvalidProjectException("Conversation references a missing scene or partition")
+        }
+        if (snapshot.storyboard.any { it.projectId != project.id || it.sceneId !in sceneIds }) {
+            throw InvalidProjectException("Storyboard item references a missing scene")
         }
         if (nodes.any { it.conversationId !in conversationIds }) throw InvalidProjectException("Node references a missing conversation")
         if (nodes.map { it.lineId }.distinct().size != nodes.size || nodeIds.size != nodes.size) {
@@ -945,6 +951,19 @@ class ReedCore(
         arrayOf<Any?>(value.id, value.projectId, value.backupId, value.label, value.mutationSequence, value.createdAt)
     )
 
+    private fun insertStoryboardItem(db: SQLiteDatabase, value: StoryboardItemRecord) = db.execSQL(
+        """INSERT INTO storyboard_items
+            (id,project_id,scene_id,kind,position,part,label,title,description,camera,lens_mm,game_view,seconds,sound,
+             starts_when,ends_when,line_ids_json,picture_path,drawing_path,shown_picture,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        arrayOf<Any?>(
+            value.id, value.projectId, value.sceneId, value.kind.name.lowercase(), value.position, value.part, value.label,
+            value.title, value.description, value.camera, value.lensMm, if (value.gameView) 1 else 0, value.seconds,
+            value.sound, value.startsWhen, value.endsWhen, json.encodeToString(value.lineIds), value.picturePath,
+            value.drawingPath, value.shownPicture.name.lowercase(), value.createdAt, value.updatedAt
+        )
+    )
+
     private fun readProject(db: SQLiteDatabase, projectId: String): ProjectRecord = db.rawQuery(
         "SELECT * FROM projects WHERE id = ?", arrayOf(projectId)
     ).use { cursor ->
@@ -983,6 +1002,13 @@ class ReedCore(
     private fun readReviewSnapshots(db: SQLiteDatabase, projectId: String): List<ReviewSnapshotRecord> = db.rawQuery(
         "SELECT * FROM review_snapshots WHERE project_id = ? ORDER BY created_at,id", arrayOf(projectId)
     ).use { cursor -> cursor.mapRows { it.reviewSnapshot() } }
+
+    /** Same order as the desktop export: by scene, then by place in the storyboard. */
+    private fun readStoryboard(db: SQLiteDatabase, projectId: String): List<StoryboardItemRecord> = db.rawQuery(
+        """SELECT item.* FROM storyboard_items item JOIN scenes scene ON scene.id = item.scene_id
+            WHERE item.project_id = ?
+            ORDER BY scene.sort_order, scene.name, scene.id, item.position, item.id""", arrayOf(projectId)
+    ).use { cursor -> cursor.mapRows { it.storyboardItem() } }
 
     private fun readNodes(db: SQLiteDatabase, conversationId: String): List<DialogueNodeRecord> = db.rawQuery(
         "SELECT * FROM nodes WHERE conversation_id = ? ORDER BY entry_numeric_id,id", arrayOf(conversationId)
@@ -1177,6 +1203,18 @@ class ReedCore(
         mutationSequence = long("mutation_sequence"), createdAt = string("created_at")
     )
 
+    private fun Cursor.storyboardItem() = StoryboardItemRecord(
+        id = string("id"), projectId = string("project_id"), sceneId = string("scene_id"),
+        kind = StoryboardItemKind.entries.first { it.name.lowercase() == string("kind") }, position = int("position"),
+        part = string("part"), label = string("label"), title = string("title"), description = string("description"),
+        camera = string("camera"), lensMm = nullableDouble("lens_mm"), gameView = int("game_view") != 0,
+        seconds = nullableDouble("seconds"), sound = string("sound"), startsWhen = string("starts_when"),
+        endsWhen = string("ends_when"), lineIds = json.decodeFromString(string("line_ids_json")),
+        picturePath = nullableString("picture_path"), drawingPath = nullableString("drawing_path"),
+        shownPicture = StoryboardPictureSlot.entries.first { it.name.lowercase() == string("shown_picture") },
+        createdAt = string("created_at"), updatedAt = string("updated_at")
+    )
+
     private fun Cursor.node() = DialogueNodeRecord(
         id = string("id"), conversationId = string("conversation_id"), lineId = string("line_id"),
         entryNumericId = int("entry_numeric_id"), kind = nodeKind(string("kind")),
@@ -1206,6 +1244,7 @@ class ReedCore(
     private fun Cursor.nullableString(column: String): String? = getColumnIndexOrThrow(column).let { if (isNull(it)) null else getString(it) }
     private fun Cursor.int(column: String) = getInt(getColumnIndexOrThrow(column))
     private fun Cursor.long(column: String) = getLong(getColumnIndexOrThrow(column))
+    private fun Cursor.nullableDouble(column: String): Double? = getColumnIndexOrThrow(column).let { if (isNull(it)) null else getDouble(it) }
     private fun Cursor.double(column: String) = getDouble(getColumnIndexOrThrow(column))
     private fun <T> Cursor.mapRows(mapper: (Cursor) -> T): List<T> = buildList { while (moveToNext()) add(mapper(this@mapRows)) }
 

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { GAME_LANGUAGE_CATALOG, canonicalizeLanguageCode, isLanguageCode } from "./languages.js";
 
 export * from "./languages.js";
+export * from "./storyboard.js";
 
 export const SCHEMA_VERSION = 1 as const;
 
@@ -274,6 +275,103 @@ export const ImportConversationInputSchema = z.object({
   source: MutationSourceSchema.default("agent"),
 });
 
+export const StoryboardItemKindSchema = z.enum(["shot", "play"]);
+export const StoryboardPictureSlotSchema = z.enum(["picture", "drawing"]);
+
+const StoryboardItemFields = {
+  part: z.string().trim().max(120),
+  label: z.string().trim().min(1).max(24),
+  title: z.string().trim().max(200),
+  description: z.string().max(8_000),
+  camera: z.string().trim().max(500),
+  lensMm: z.number().positive().max(2_000).nullable(),
+  gameView: z.boolean(),
+  seconds: z.number().nonnegative().max(36_000).nullable(),
+  sound: z.string().trim().max(2_000),
+  startsWhen: z.string().trim().max(2_000),
+  endsWhen: z.string().trim().max(2_000),
+  lineIds: z.array(LineIdSchema).max(100).refine((value) => new Set(value).size === value.length, "A line can appear only once in the same shot"),
+  shownPicture: StoryboardPictureSlotSchema,
+} satisfies z.ZodRawShape;
+
+export const StoryboardItemContentSchema = z.object({
+  kind: StoryboardItemKindSchema.default("shot"),
+  part: StoryboardItemFields.part.default(""),
+  label: StoryboardItemFields.label.optional(),
+  title: StoryboardItemFields.title.default(""),
+  description: StoryboardItemFields.description.default(""),
+  camera: StoryboardItemFields.camera.default(""),
+  lensMm: StoryboardItemFields.lensMm.default(null),
+  gameView: StoryboardItemFields.gameView.default(false),
+  seconds: StoryboardItemFields.seconds.default(null),
+  sound: StoryboardItemFields.sound.default(""),
+  startsWhen: StoryboardItemFields.startsWhen.default(""),
+  endsWhen: StoryboardItemFields.endsWhen.default(""),
+  lineIds: StoryboardItemFields.lineIds.default([]),
+});
+
+export const AddStoryboardItemInputSchema = StoryboardItemContentSchema.extend({
+  sceneId: IdSchema,
+  /** Without it the item joins the part of beforeId, or the last part of the scene. */
+  part: StoryboardItemFields.part.optional(),
+  /** Insert before this item. Without it the item joins the end of its part. */
+  beforeId: IdSchema.optional(),
+  expectedVersion: z.number().int().positive().optional(),
+  source: MutationSourceSchema.default("human"),
+});
+
+export const UpdateStoryboardItemInputSchema = z.object(StoryboardItemFields).partial().extend({
+  id: IdSchema,
+  expectedVersion: z.number().int().positive().optional(),
+  source: MutationSourceSchema.default("human"),
+});
+
+export const MoveStoryboardItemInputSchema = z.object({
+  id: IdSchema,
+  /** The item it should stand in front of. Without it the item goes to the end of the part. */
+  beforeId: IdSchema.nullable().default(null),
+  /** Without it the item joins the part of beforeId, or stays in its own. */
+  part: StoryboardItemFields.part.optional(),
+  expectedVersion: z.number().int().positive().optional(),
+  source: MutationSourceSchema.default("human"),
+});
+
+export const UpdateStoryboardPartInputSchema = z.object({
+  sceneId: IdSchema,
+  part: StoryboardItemFields.part,
+  name: StoryboardItemFields.part.optional(),
+  /** Move the part in front of this one. Null moves it to the end. */
+  beforePart: StoryboardItemFields.part.nullable().optional(),
+  expectedVersion: z.number().int().positive().optional(),
+  source: MutationSourceSchema.default("human"),
+});
+
+export const DeleteStoryboardItemInputSchema = z.object({
+  id: IdSchema,
+  confirmation: z.string(),
+  expectedVersion: z.number().int().positive().optional(),
+  source: MutationSourceSchema.default("human"),
+});
+
+export const SetStoryboardPictureInputSchema = z.object({
+  id: IdSchema,
+  slot: StoryboardPictureSlotSchema.default("picture"),
+  /** An image file to copy into the project. Null clears the slot. */
+  filePath: z.string().min(1).max(4_000).nullable(),
+  expectedVersion: z.number().int().positive().optional(),
+  source: MutationSourceSchema.default("human"),
+});
+
+export const ImportStoryboardInputSchema = z.object({
+  sceneId: IdSchema,
+  items: z.array(StoryboardItemContentSchema.extend({
+    picture: z.string().min(1).max(4_000).optional(),
+    drawing: z.string().min(1).max(4_000).optional(),
+  })).min(1).max(1_000),
+  expectedVersion: z.number().int().positive().optional(),
+  source: MutationSourceSchema.default("agent"),
+});
+
 export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
 export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
 export type CreateLevelInput = z.infer<typeof CreateLevelInputSchema>;
@@ -293,6 +391,15 @@ export type UpdateNodeInput = z.infer<typeof UpdateNodeInputSchema>;
 export type UnlinkNodesInput = z.infer<typeof UnlinkNodesInputSchema>;
 export type DeleteNodeInput = z.infer<typeof DeleteNodeInputSchema>;
 export type ImportConversationInput = z.infer<typeof ImportConversationInputSchema>;
+export type AddStoryboardItemInput = z.input<typeof AddStoryboardItemInputSchema>;
+export type UpdateStoryboardItemInput = z.input<typeof UpdateStoryboardItemInputSchema>;
+export type MoveStoryboardItemInput = z.input<typeof MoveStoryboardItemInputSchema>;
+export type UpdateStoryboardPartInput = z.input<typeof UpdateStoryboardPartInputSchema>;
+export type DeleteStoryboardItemInput = z.input<typeof DeleteStoryboardItemInputSchema>;
+export type SetStoryboardPictureInput = z.input<typeof SetStoryboardPictureInputSchema>;
+export type ImportStoryboardInput = z.input<typeof ImportStoryboardInputSchema>;
+export type StoryboardItemKind = z.infer<typeof StoryboardItemKindSchema>;
+export type StoryboardPictureSlot = z.infer<typeof StoryboardPictureSlotSchema>;
 export type NodeKind = z.infer<typeof NodeKindSchema>;
 export type TextStatus = z.infer<typeof TextStatusSchema>;
 export type VoiceStatus = z.infer<typeof VoiceStatusSchema>;
@@ -342,6 +449,8 @@ export function getSchemaDescriptor() {
     subtitleOverrides: SubtitleOverrideSchema.options,
     mutationSources: MutationSourceSchema.options,
     variableTypes: VariableTypeSchema.options,
+    storyboardItemKinds: StoryboardItemKindSchema.options,
+    storyboardPictureSlots: StoryboardPictureSlotSchema.options,
     defaultLanguages: DEFAULT_LANGUAGES,
     languageTagStandard: "IETF BCP 47",
     gameLanguageCatalog: GAME_LANGUAGE_CATALOG,

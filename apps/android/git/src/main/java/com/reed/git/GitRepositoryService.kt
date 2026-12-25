@@ -6,11 +6,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.api.MergeCommand
+import org.eclipse.jgit.dircache.DirCache
+import org.eclipse.jgit.dircache.DirCacheEntry
+import org.eclipse.jgit.lib.CommitBuilder
 import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.FileMode
 import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.PersonIdent
 import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder
+import org.eclipse.jgit.transport.RefSpec
+import org.eclipse.jgit.transport.RemoteRefUpdate
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 import org.eclipse.jgit.treewalk.TreeWalk
 import java.io.File
@@ -233,6 +240,66 @@ class GitRepositoryService private constructor(
         }
     }
 
+    /**
+     * Publishes pen drawings as PNG files on their own branch, on top of whatever is already there.
+     * The story branch, the working tree, and local history stay untouched. Never force-pushes.
+     */
+    suspend fun sendDrawings(
+        directory: File,
+        token: String?,
+        drawings: Map<String, ByteArray>,
+        identity: GitIdentity,
+    ): Unit = withContext(Dispatchers.IO) {
+        if (drawings.isEmpty()) return@withContext
+        open(directory).use { git ->
+            val repository = git.repository
+            fetchInternal(git, token)
+            val parent = repository.resolve("refs/remotes/origin/$DRAWINGS_BRANCH")
+            val commit = repository.newObjectInserter().use { inserter ->
+                val index = DirCache.newInCore()
+                val entries = index.builder()
+                val paths = drawings.keys.associateBy { itemId -> "$DRAWINGS_FOLDER/$itemId.png" }
+                if (parent != null) {
+                    repository.newObjectReader().use { reader ->
+                        TreeWalk(reader).use { tree ->
+                            tree.addTree(RevWalk(reader).parseCommit(parent).tree)
+                            tree.isRecursive = true
+                            while (tree.next()) {
+                                if (tree.pathString in paths) continue
+                                entries.add(DirCacheEntry(tree.pathString).apply {
+                                    fileMode = tree.getFileMode(0)
+                                    setObjectId(tree.getObjectId(0))
+                                })
+                            }
+                        }
+                    }
+                }
+                paths.forEach { (path, itemId) ->
+                    entries.add(DirCacheEntry(path).apply {
+                        fileMode = FileMode.REGULAR_FILE
+                        setObjectId(inserter.insert(Constants.OBJ_BLOB, drawings.getValue(itemId)))
+                    })
+                }
+                entries.finish()
+                val author = PersonIdent(identity.name, identity.email)
+                val id = inserter.insert(CommitBuilder().apply {
+                    setTreeId(index.writeTree(inserter))
+                    parent?.let(::setParentId)
+                    setAuthor(author)
+                    committer = author
+                    message = if (drawings.size == 1) "Add a storyboard drawing" else "Add ${drawings.size} storyboard drawings"
+                })
+                inserter.flush()
+                id
+            }
+            val command = git.push().setRemote("origin").setRefSpecs(RefSpec("${commit.name}:refs/heads/$DRAWINGS_BRANCH"))
+            credentials(token)?.let(command::setCredentialsProvider)
+            val updates = command.call().flatMap { it.remoteUpdates }
+            val failed = updates.firstOrNull { it.status != RemoteRefUpdate.Status.OK && it.status != RemoteRefUpdate.Status.UP_TO_DATE }
+            check(updates.isNotEmpty() && failed == null) { "The remote refused the drawings: ${failed?.message ?: failed?.status ?: "no answer"}" }
+        }
+    }
+
     suspend fun status(directory: File): RepositoryStatus = withContext(Dispatchers.IO) {
         open(directory).use { status(it.repository) }
     }
@@ -340,6 +407,8 @@ class GitRepositoryService private constructor(
     }
 
     companion object {
+        const val DRAWINGS_BRANCH = "reed-drawings"
+        const val DRAWINGS_FOLDER = "drawings"
         const val EXPORT_PATH = "exports/reed-project.json"
         const val UNCHECKPOINTED_EDITS = "You have edits since your last checkpoint. Create a checkpoint before pulling so they are not overwritten."
         private const val DEFAULT_FETCH_REFSPEC = "+refs/heads/*:refs/remotes/origin/*"

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import {
   AddNodeInputSchema,
+  AddStoryboardItemInputSchema,
   CreateConversationInputSchema,
   CreateLevelInputSchema,
   CreatePartitionInputSchema,
@@ -12,10 +13,14 @@ import {
   CreateSceneInputSchema,
   DeclareVariableInputSchema,
   DeleteNodeInputSchema,
+  DeleteStoryboardItemInputSchema,
   ImportConversationInputSchema,
+  ImportStoryboardInputSchema,
   LinkNodesInputSchema,
+  MoveStoryboardItemInputSchema,
   SCHEMA_VERSION,
   SetLineStatusInputSchema,
+  SetStoryboardPictureInputSchema,
   SetVoiceStatusInputSchema,
   SetNodeTextInputSchema,
   UnlinkNodesInputSchema,
@@ -23,8 +28,11 @@ import {
   UpdateNodeInputSchema,
   UpdateProjectInputSchema,
   UpdateSceneInputSchema,
+  UpdateStoryboardItemInputSchema,
+  UpdateStoryboardPartInputSchema,
   UpsertCharacterInputSchema,
   type AddNodeInput,
+  type AddStoryboardItemInput,
   type CreateConversationInput,
   type CreateLevelInput,
   type CreatePartitionInput,
@@ -32,19 +40,26 @@ import {
   type CreateSceneInput,
   type DeclareVariableInput,
   type DeleteNodeInput,
+  type DeleteStoryboardItemInput,
   type ImportConversationInput,
+  type ImportStoryboardInput,
   type LinkNodesInput,
+  type MoveStoryboardItemInput,
   type MutationRecord,
   type MutationSource,
   type SetLineStatusInput,
   type SetVoiceStatusInput,
   type SetNodeTextInput,
+  type SetStoryboardPictureInput,
+  type StoryboardItemKind,
   type UpsertCharacterInput,
   type UnlinkNodesInput,
   type UpdateConversationInput,
   type UpdateNodeInput,
   type UpdateProjectInput,
   type UpdateSceneInput,
+  type UpdateStoryboardItemInput,
+  type UpdateStoryboardPartInput,
 } from "@reed/schema";
 import { ConflictError, ConcurrencyError, GuardrailError, NotFoundError } from "./errors.js";
 import { runMigrations } from "./migrations.js";
@@ -63,9 +78,11 @@ import type {
   ReviewSnapshotRecord,
   SceneRecord,
   SearchResult,
+  StoryboardItemRecord,
   VariableRecord,
 } from "./models.js";
 import { resolveProjectPaths, type ReedProjectPaths } from "./paths.js";
+import { groupStoryboardParts, nextStoryboardLabel, storeStoryboardPicture } from "./storyboard.js";
 
 const ROLLING_BACKUP_INTERVAL_MS = 5 * 60 * 1_000;
 const ROLLING_BACKUP_LIMIT = 30;
@@ -185,6 +202,27 @@ function mapLink(row: Row): DialogueLinkRecord {
     createdAt: String(row.created_at), updatedAt: String(row.updated_at),
   };
 }
+
+function mapStoryboardItem(row: Row): StoryboardItemRecord {
+  return {
+    id: String(row.id), projectId: String(row.project_id), sceneId: String(row.scene_id),
+    kind: String(row.kind) as StoryboardItemRecord["kind"], position: Number(row.position), part: String(row.part),
+    label: String(row.label), title: String(row.title), description: String(row.description), camera: String(row.camera),
+    lensMm: row.lens_mm === null ? null : Number(row.lens_mm), gameView: boolean(row.game_view),
+    seconds: row.seconds === null ? null : Number(row.seconds), sound: String(row.sound),
+    startsWhen: String(row.starts_when), endsWhen: String(row.ends_when), lineIds: parseJson<string[]>(row.line_ids_json),
+    picturePath: row.picture_path === null ? null : String(row.picture_path),
+    drawingPath: row.drawing_path === null ? null : String(row.drawing_path),
+    shownPicture: String(row.shown_picture) as StoryboardItemRecord["shownPicture"],
+    createdAt: String(row.created_at), updatedAt: String(row.updated_at),
+  };
+}
+
+/** Columns an update may write, by field name. */
+const storyboardColumns = {
+  part: "part", label: "label", title: "title", description: "description", camera: "camera", lensMm: "lens_mm", gameView: "game_view",
+  seconds: "seconds", sound: "sound", startsWhen: "starts_when", endsWhen: "ends_when", lineIds: "line_ids_json", shownPicture: "shown_picture",
+} as const;
 
 export class ReedProject {
   readonly paths: ReedProjectPaths;
@@ -894,6 +932,228 @@ export class ReedProject {
     const value = this.listVariables().find((variable) => variable.id === id);
     if (!value) throw new NotFoundError("Variable", id);
     return { value, ...result };
+  }
+
+  /** Storyboard items in reading order: scene by scene, part by part. */
+  listStoryboard(sceneId?: string): StoryboardItemRecord[] {
+    return (this.db.prepare(`SELECT item.* FROM storyboard_items item JOIN scenes scene ON scene.id = item.scene_id
+      ${sceneId ? "WHERE item.scene_id = ?" : ""}
+      ORDER BY scene.sort_order, scene.name, scene.id, item.position, item.id`).all(...(sceneId ? [sceneId] : [])) as Row[]).map(mapStoryboardItem);
+  }
+
+  getStoryboardItem(id: string): StoryboardItemRecord {
+    const row = this.db.prepare("SELECT * FROM storyboard_items WHERE id = ?").get(id) as Row | undefined;
+    if (!row) throw new NotFoundError("Storyboard item", id);
+    return mapStoryboardItem(row);
+  }
+
+  async addStoryboardItem(rawInput: AddStoryboardItemInput): Promise<MutationResult<StoryboardItemRecord>> {
+    const input = AddStoryboardItemInputSchema.parse(rawInput);
+    await this.ensureRollingBackup();
+    const project = this.getProject();
+    this.assertVersion("project", project.id, input.expectedVersion, project.version);
+    this.requireScene(input.sceneId);
+    this.assertLines(input.lineIds);
+    const id = randomUUID();
+    const result = this.db.transaction(() => {
+      const items = this.listStoryboard(input.sceneId);
+      const before = input.beforeId ? items.find((item) => item.id === input.beforeId) : undefined;
+      if (input.beforeId && !before) throw new NotFoundError("Storyboard item", input.beforeId);
+      const part = input.part ?? before?.part ?? items.at(-1)?.part ?? "";
+      const label = input.label ?? nextStoryboardLabel(items, input.kind, part);
+      this.assertStoryboardLabel(input.sceneId, label);
+      this.insertStoryboardItem(project.id, input.sceneId, id, items.length, { ...input, part, label });
+      const order = items.map((item) => ({ id: item.id, part: item.part }));
+      order.splice(before ? items.indexOf(before) : order.length, 0, { id, part });
+      this.saveStoryboardOrder(order);
+      return this.commitProjectMutation(project, "storyboard.add", input.source, { id, sceneId: input.sceneId, kind: input.kind, label, part }, input.expectedVersion);
+    }).immediate();
+    return { value: this.getStoryboardItem(id), ...result };
+  }
+
+  async updateStoryboardItem(rawInput: UpdateStoryboardItemInput): Promise<MutationResult<StoryboardItemRecord>> {
+    const input = UpdateStoryboardItemInputSchema.parse(rawInput);
+    await this.ensureRollingBackup();
+    const project = this.getProject();
+    this.assertVersion("project", project.id, input.expectedVersion, project.version);
+    const result = this.db.transaction(() => {
+      const existing = this.getStoryboardItem(input.id);
+      const fields = (Object.keys(storyboardColumns) as Array<keyof typeof storyboardColumns>).filter((field) => input[field] !== undefined);
+      if (fields.length === 0) throw new ConflictError("Update storyboard item requires at least one editable field", { id: input.id });
+      if (input.label !== undefined && input.label !== existing.label) this.assertStoryboardLabel(existing.sceneId, input.label);
+      // A line that has since left the script may stay where it is; only new references must exist.
+      if (input.lineIds) this.assertLines(input.lineIds.filter((lineId) => !existing.lineIds.includes(lineId)));
+      const values = fields.map((field) => field === "lineIds" ? JSON.stringify(input.lineIds) : field === "gameView" ? Number(input.gameView) : input[field]);
+      this.db.prepare(`UPDATE storyboard_items SET ${fields.map((field) => `${storyboardColumns[field]} = ?`).join(", ")}, updated_at = ? WHERE id = ?`)
+        .run(...values, now(), input.id);
+      if (input.part !== undefined && input.part !== existing.part) {
+        const others = this.listStoryboard(existing.sceneId).filter((item) => item.id !== existing.id);
+        this.saveStoryboardOrder([...others, { id: existing.id, part: input.part }]);
+      }
+      return this.commitProjectMutation(project, "storyboard.update", input.source, {
+        id: existing.id, label: existing.label,
+        before: Object.fromEntries(fields.map((field) => [field, existing[field]])),
+        after: Object.fromEntries(fields.map((field) => [field, input[field]])),
+      }, input.expectedVersion);
+    }).immediate();
+    return { value: this.getStoryboardItem(input.id), ...result };
+  }
+
+  async moveStoryboardItem(rawInput: MoveStoryboardItemInput): Promise<MutationResult<StoryboardItemRecord>> {
+    const input = MoveStoryboardItemInputSchema.parse(rawInput);
+    await this.ensureRollingBackup();
+    const project = this.getProject();
+    this.assertVersion("project", project.id, input.expectedVersion, project.version);
+    if (input.beforeId === input.id) throw new ConflictError("A storyboard item cannot stand in front of itself", { id: input.id });
+    const result = this.db.transaction(() => {
+      const existing = this.getStoryboardItem(input.id);
+      const order = this.listStoryboard(existing.sceneId).filter((item) => item.id !== existing.id);
+      const target = input.beforeId ? order.findIndex((item) => item.id === input.beforeId) : order.length;
+      if (target < 0) throw new NotFoundError("Storyboard item in this scene", String(input.beforeId));
+      const part = input.part ?? order[target]?.part ?? existing.part;
+      const next: Array<{ id: string; part: string }> = [...order];
+      next.splice(target, 0, { id: existing.id, part });
+      this.saveStoryboardOrder(next);
+      const moved = this.getStoryboardItem(existing.id);
+      return this.commitProjectMutation(project, "storyboard.move", input.source, {
+        id: existing.id, label: existing.label,
+        before: { part: existing.part, position: existing.position }, after: { part: moved.part, position: moved.position },
+      }, input.expectedVersion);
+    }).immediate();
+    return { value: this.getStoryboardItem(input.id), ...result };
+  }
+
+  /** Renames a part of one scene's storyboard, or moves the whole part in front of another. */
+  async updateStoryboardPart(rawInput: UpdateStoryboardPartInput): Promise<MutationResult<StoryboardItemRecord[]>> {
+    const input = UpdateStoryboardPartInputSchema.parse(rawInput);
+    await this.ensureRollingBackup();
+    const project = this.getProject();
+    this.assertVersion("project", project.id, input.expectedVersion, project.version);
+    if (input.name === undefined && input.beforePart === undefined) throw new ConflictError("Update storyboard part requires a new name or a new place", { part: input.part });
+    const result = this.db.transaction(() => {
+      const items = this.listStoryboard(input.sceneId);
+      const moving = items.filter((item) => item.part === input.part);
+      if (moving.length === 0) throw new NotFoundError("Storyboard part", input.part);
+      const name = input.name ?? input.part;
+      if (name !== input.part && items.some((item) => item.part === name)) throw new ConflictError(`This scene already has a part called ${name}`, { part: name });
+      let order: Array<{ id: string; part: string }> = items.map((item) => ({ id: item.id, part: item.part === input.part ? name : item.part }));
+      if (input.beforePart !== undefined) {
+        const rest = order.filter((item) => item.part !== name);
+        const target = input.beforePart === null ? rest.length : rest.findIndex((item) => item.part === input.beforePart);
+        if (target < 0) throw new NotFoundError("Storyboard part", String(input.beforePart));
+        order = [...rest.slice(0, target), ...order.filter((item) => item.part === name), ...rest.slice(target)];
+      }
+      this.saveStoryboardOrder(order);
+      return this.commitProjectMutation(project, "storyboard.part", input.source, { sceneId: input.sceneId, before: { part: input.part }, after: { part: name, beforePart: input.beforePart } }, input.expectedVersion);
+    }).immediate();
+    return { value: this.listStoryboard(input.sceneId), ...result };
+  }
+
+  async deleteStoryboardItem(rawInput: DeleteStoryboardItemInput): Promise<MutationResult<{ deletedId: string }>> {
+    const input = DeleteStoryboardItemInputSchema.parse(rawInput);
+    await this.ensureRollingBackup();
+    const project = this.getProject();
+    this.assertVersion("project", project.id, input.expectedVersion, project.version);
+    const existing = this.getStoryboardItem(input.id);
+    if (input.confirmation !== existing.label) throw new GuardrailError("Deletion confirmation must exactly match the storyboard label", { id: input.id, label: existing.label });
+    const result = this.db.transaction(() => {
+      this.db.prepare("DELETE FROM storyboard_items WHERE id = ?").run(input.id);
+      this.saveStoryboardOrder(this.listStoryboard(existing.sceneId));
+      // The whole record goes into history. Its pictures stay in the storyboard folder, so a restored backup finds them.
+      return this.commitProjectMutation(project, "storyboard.delete", input.source, { deleted: existing }, input.expectedVersion);
+    }).immediate();
+    return { value: { deletedId: input.id }, ...result };
+  }
+
+  /** Copies an image into the project and shows it in one slot of a storyboard item. The original file is left alone. */
+  async setStoryboardPicture(rawInput: SetStoryboardPictureInput): Promise<MutationResult<StoryboardItemRecord>> {
+    const input = SetStoryboardPictureInputSchema.parse(rawInput);
+    await this.ensureRollingBackup();
+    const project = this.getProject();
+    this.assertVersion("project", project.id, input.expectedVersion, project.version);
+    const existing = this.getStoryboardItem(input.id);
+    const stored = input.filePath === null ? null
+      : await storeStoryboardPicture(this.paths, input.filePath, { sceneSlug: this.requireScene(existing.sceneId).slug, label: existing.label, slot: input.slot });
+    const result = this.db.transaction(() => {
+      const current = this.getStoryboardItem(input.id);
+      const before = input.slot === "picture" ? current.picturePath : current.drawingPath;
+      const other = input.slot === "picture" ? current.drawingPath : current.picturePath;
+      // A new image is the one to look at. Clearing a slot falls back to the other one.
+      const shown = stored ? input.slot : other ? (input.slot === "picture" ? "drawing" : "picture") : "picture";
+      this.db.prepare(`UPDATE storyboard_items SET ${input.slot === "picture" ? "picture_path" : "drawing_path"} = ?, shown_picture = ?, updated_at = ? WHERE id = ?`)
+        .run(stored, shown, now(), input.id);
+      return this.commitProjectMutation(project, "storyboard.picture", input.source, { id: current.id, label: current.label, slot: input.slot, before, after: stored }, input.expectedVersion);
+    }).immediate();
+    return { value: this.getStoryboardItem(input.id), ...result };
+  }
+
+  /** Adds a whole list of shots and play blocks to the end of a scene's storyboard, all or nothing. */
+  async importStoryboard(rawInput: ImportStoryboardInput): Promise<MutationResult<StoryboardItemRecord[]>> {
+    const input = ImportStoryboardInputSchema.parse(rawInput);
+    await this.ensureRollingBackup();
+    const project = this.getProject();
+    this.assertVersion("project", project.id, input.expectedVersion, project.version);
+    const scene = this.requireScene(input.sceneId);
+    this.assertLines(input.items.flatMap((item) => item.lineIds));
+    const pictures: Array<{ picture: string | null; drawing: string | null }> = [];
+    for (const [index, item] of input.items.entries()) {
+      const target = { sceneSlug: scene.slug, label: item.label ?? String(index + 1) };
+      pictures.push({
+        picture: item.picture ? await storeStoryboardPicture(this.paths, item.picture, { ...target, slot: "picture" }) : null,
+        drawing: item.drawing ? await storeStoryboardPicture(this.paths, item.drawing, { ...target, slot: "drawing" }) : null,
+      });
+    }
+    const result = this.db.transaction(() => {
+      const ids: string[] = [];
+      for (const [index, item] of input.items.entries()) {
+        const items = this.listStoryboard(scene.id);
+        const label = item.label ?? nextStoryboardLabel(items, item.kind, item.part);
+        this.assertStoryboardLabel(scene.id, label);
+        const id = randomUUID();
+        const { picture = null, drawing = null } = pictures[index] ?? {};
+        this.insertStoryboardItem(project.id, scene.id, id, items.length, { ...item, label });
+        this.db.prepare("UPDATE storyboard_items SET picture_path = ?, drawing_path = ?, shown_picture = ? WHERE id = ?").run(picture, drawing, drawing ? "drawing" : "picture", id);
+        ids.push(id);
+      }
+      this.saveStoryboardOrder(this.listStoryboard(scene.id));
+      return this.commitProjectMutation(project, "storyboard.import", input.source, { sceneId: scene.id, ids }, input.expectedVersion);
+    }).immediate();
+    return { value: this.listStoryboard(scene.id), ...result };
+  }
+
+  private insertStoryboardItem(projectId: string, sceneId: string, id: string, position: number, item: {
+    kind: StoryboardItemKind; part: string; label: string; title: string; description: string; camera: string; lensMm: number | null; gameView: boolean;
+    seconds: number | null; sound: string; startsWhen: string; endsWhen: string; lineIds: string[];
+  }): void {
+    const timestamp = now();
+    this.db.prepare(`INSERT INTO storyboard_items
+      (id, project_id, scene_id, kind, position, part, label, title, description, camera, lens_mm, game_view, seconds, sound, starts_when, ends_when, line_ids_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      id, projectId, sceneId, item.kind, position, item.part, item.label, item.title, item.description, item.camera, item.lensMm, Number(item.gameView),
+      item.seconds, item.sound, item.startsWhen, item.endsWhen, JSON.stringify(item.lineIds), timestamp, timestamp,
+    );
+  }
+
+  /** Items of one part always stay together, in the order the parts first appear. */
+  private saveStoryboardOrder(order: ReadonlyArray<{ id: string; part: string }>): void {
+    const save = this.db.prepare("UPDATE storyboard_items SET position = ?, part = ? WHERE id = ?");
+    groupStoryboardParts(order).forEach((item, position) => save.run(position, item.part, item.id));
+  }
+
+  private assertStoryboardLabel(sceneId: string, label: string): void {
+    if (this.db.prepare("SELECT 1 FROM storyboard_items WHERE scene_id = ? AND label = ?").get(sceneId, label)) {
+      throw new ConflictError(`This scene already has a storyboard item called ${label}`, { sceneId, label });
+    }
+  }
+
+  private assertLines(lineIds: readonly string[]): void {
+    for (const lineId of new Set(lineIds)) this.requireNodeByLineId(lineId);
+  }
+
+  private requireScene(id: string): SceneRecord {
+    const row = this.db.prepare("SELECT * FROM scenes WHERE id = ?").get(id) as Row | undefined;
+    if (!row) throw new NotFoundError("Scene", id);
+    return mapScene(row);
   }
 
   async createBackup(kind: "rolling" | "named", label: string | null = null): Promise<BackupRecord> {

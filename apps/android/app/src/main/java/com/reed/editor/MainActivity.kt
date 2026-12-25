@@ -73,6 +73,7 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
@@ -261,7 +262,7 @@ private fun ReedRoot(
                         if (state.repository != null) viewModel.push()
                         true
                     }
-                    event.key == Key.Delete && state.selectedNode?.kind != NodeKind.START -> {
+                    event.key == Key.Delete && state.drawing == null && state.selectedNode?.kind != NodeKind.START -> {
                         deleteNode = state.selectedNode; true
                     }
                     event.key == Key.Escape -> {
@@ -276,6 +277,7 @@ private fun ReedRoot(
         } else {
             ProjectScreen(state, viewModel, onCheckpoint = { checkpointDialog = true }, onDelete = { deleteNode = it })
         }
+        state.drawing?.let { DrawingScreen(it, viewModel) }
         state.busyLabel?.let { BusyOverlay(it) }
         state.error?.let { MessageDialog("Something went wrong", it, viewModel::clearNotice) }
         if (checkpointDialog) {
@@ -450,6 +452,7 @@ private fun ProjectScreen(
                             }
                         }
                     }
+                    Workspace.STORYBOARD -> StoryboardWorkspace(state, viewModel, Modifier.weight(1f))
                     Workspace.TRANSLATION -> TranslationWorkspace(state, viewModel, Modifier.weight(1f))
                     Workspace.CHARACTERS -> CharacterWorkspace(state, viewModel, Modifier.weight(1f))
                     Workspace.VARIABLES -> VariableWorkspace(state, viewModel, Modifier.weight(1f))
@@ -537,6 +540,7 @@ private fun WorkspaceRail(selected: Workspace, viewModel: ReedViewModel) {
         Workspace.entries.forEach { workspace ->
             val icon = when (workspace) {
                 Workspace.GRAPH -> Icons.Outlined.AccountTree
+                Workspace.STORYBOARD -> Icons.Outlined.Draw
                 Workspace.TRANSLATION -> Icons.Outlined.Translate
                 Workspace.CHARACTERS -> Icons.Outlined.People
                 Workspace.VARIABLES -> Icons.Outlined.DataObject
@@ -2728,6 +2732,7 @@ private fun CommandPalette(state: ReedUiState, viewModel: ReedViewModel) {
     var query by remember { mutableStateOf("") }
     val commands = listOf(
         "Open Graph" to { viewModel.setWorkspace(Workspace.GRAPH) },
+        "Open Storyboard" to { viewModel.setWorkspace(Workspace.STORYBOARD) },
         "Open Translation" to { viewModel.setWorkspace(Workspace.TRANSLATION) },
         "Open Characters" to { viewModel.setWorkspace(Workspace.CHARACTERS) },
         "Open Variables" to { viewModel.setWorkspace(Workspace.VARIABLES) },
@@ -2789,6 +2794,7 @@ private val NodeKind.nodeIcon: androidx.compose.ui.graphics.vector.ImageVector g
 
 private val Workspace.displayName: String get() = when (this) {
     Workspace.GRAPH -> "Graph"
+    Workspace.STORYBOARD -> "Storyboard"
     Workspace.TRANSLATION -> "Translation"
     Workspace.CHARACTERS -> "Characters"
     Workspace.VARIABLES -> "Variables"
@@ -2799,6 +2805,7 @@ private val Workspace.displayName: String get() = when (this) {
 
 private val Workspace.shortLabel: String get() = when (this) {
     Workspace.GRAPH -> "Graph"
+    Workspace.STORYBOARD -> "Shots"
     Workspace.TRANSLATION -> "Translate"
     Workspace.CHARACTERS -> "Cast"
     Workspace.VARIABLES -> "Variables"
