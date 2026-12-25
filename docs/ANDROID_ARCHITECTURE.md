@@ -75,7 +75,15 @@ Hardware input is part of the main path:
 
 Stylus feedback uses a border change plus an explicit `PEN HOVER`/`ERASER HOVER` label, so it remains legible on the grayscale display and is not encoded by color alone. Hover targets reserve a 44dp action area and never change the node's measured height. Reed leaves palm rejection and handwriting dispatch to Sol:OS rather than installing a competing gesture filter.
 
-Storyboards are stored, imported, and exported on Android without loss. There is no Android screen for them yet, and a checkpoint still stages only the project export.
+## Storyboard drawings
+
+The Storyboard section lists a scene's shots and play blocks. Tapping one opens a full-screen sheet for the pen. Shots are planned on the computer; the tablet reads them and draws on them.
+
+- `InkView` is a plain View because it takes unbuffered pen events with their full history and paints each new segment at once. Once a pen has touched the sheet, fingers and palms are ignored. The pen's other end and its side buttons erase.
+- Drawings are strokes, stored by `StoryboardDrawings` in private app storage outside the Git working tree, with a rendered PNG beside each one. They are saved while drawing and stay editable.
+- `GitRepositoryService.sendDrawings` publishes the PNGs to the branch `reed-drawings` as `drawings/<item ID>.png`, on top of what is there. It never touches the story branch, so a tablet that only draws cannot fall out of step with the computer. Sending happens on request and with the autosave push.
+- Desktop Reed takes drawings in with **Get drawings** or with its own autosave, copies each into its shot's drawing slot, and remembers which commit it has seen. A drawing that was cleared or replaced on the computer stays that way until the tablet sends a newer one.
+- Emptying a sheet removes the drawing from the tablet only.
 
 ## Verification
 

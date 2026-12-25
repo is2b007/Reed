@@ -243,6 +243,8 @@ export function StoryboardWorkspace({ snapshot, root, scene, focus, language, pr
   const [error, setError] = useState("");
   const [printed, setPrinted] = useState<string | null>(null);
   const [filming, setFilming] = useState(false);
+  const [arrived, setArrived] = useState("");
+  const [fetching, setFetching] = useState(false);
   const [dragged, setDragged] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; side: "before" | "after" } | null>(null);
   const items = useMemo(() => scene ? (snapshot.storyboard ?? emptyItems).filter((item) => item.sceneId === scene.id) : emptyItems, [scene, snapshot.storyboard]);
@@ -332,11 +334,23 @@ export function StoryboardWorkspace({ snapshot, root, scene, focus, language, pr
   const newPart = async (item: StoryboardItemRecord) => { const name = await prompt({ title: "Start a new part", label: "Part name", description: `${item.label} becomes its first ${item.kind === "play" ? "play block" : "shot"}.`, confirmLabel: "Create part" }); if (name?.trim()) { saveItem(item, { part: name.trim() }); if (focus.part !== null) onFocus({ sceneId: scene.id, part: name.trim() }); } };
   const remove = async (item: StoryboardItemRecord) => { if (window.confirm(`Delete ${item.kind === "play" ? "play block" : "shot"} ${item.label}? Its pictures stay in the storyboard folder, and the lines stay in the script.`)) { await mutate("deleteStoryboardItem", { id: item.id, confirmation: item.label }); setSelectedId(null); } };
   const print = async () => { try { setError(""); setPrinted((await window.reed.export("storyboard-sheets", { sceneId: scene.id, language }) as { pdfPath: string }).pdfPath); } catch (failure) { setError(errorMessage(failure)); } };
+  const fetchDrawings = async () => {
+    setFetching(true); setError(""); setArrived("");
+    try {
+      const { added, unknown } = await window.reed.takeInStoryboardDrawings();
+      await refresh();
+      setArrived([
+        added.length === 0 ? "No new drawings from the tablet." : `New ${added.length === 1 ? "drawing" : "drawings"} for ${added.join(", ")}.`,
+        unknown > 0 && `${unknown} ${unknown === 1 ? "drawing belongs to a shot" : "drawings belong to shots"} this project no longer has.`,
+      ].filter(Boolean).join(" "));
+    } catch (failure) { setError(errorMessage(failure)); } finally { setFetching(false); }
+  };
   const shots = visible.filter((item) => item.kind === "shot").length;
   const played = visible.length - shots;
   const summary = [shots && `${shots} ${shots === 1 ? "shot" : "shots"}, ${formatStoryboardSeconds(pace.watchSeconds)} to watch`, played && `${played} play ${played === 1 ? "block" : "blocks"}, ~${formatStoryboardSeconds(pace.playSeconds)}`].filter(Boolean).join(" · ");
 
-  return <><main className="workspace storyboard"><div className="storyboard-head"><h2>{focusedPart ?? scene.name}</h2><span>{summary}</span><div><button type="button" onClick={() => void add("shot")}>+ Shot</button><button type="button" onClick={() => void add("play")}>+ Play</button><button type="button" disabled={visible.length === 0} onClick={() => setFilming(true)}>▶ Play as film</button><button type="button" disabled={items.length === 0} onClick={() => void print()}>Print sheets</button></div></div>
+  return <><main className="workspace storyboard"><div className="storyboard-head"><h2>{focusedPart ?? scene.name}</h2><span>{summary}</span><div><button type="button" onClick={() => void add("shot")}>+ Shot</button><button type="button" onClick={() => void add("play")}>+ Play</button><button type="button" disabled={visible.length === 0} onClick={() => setFilming(true)}>▶ Play as film</button><button type="button" disabled={items.length === 0} onClick={() => void print()}>Print sheets</button>{snapshot.project.pullRequestProvider === "github" && items.length > 0 && <button type="button" disabled={fetching} title="Bring in what was drawn in Reed on a tablet" onClick={() => void fetchDrawings()}>{fetching ? "Looking…" : "Get drawings"}</button>}</div></div>
+    {arrived && <div className="storyboard-printed" role="status"><span>{arrived}</span><button type="button" aria-label="Dismiss" onClick={() => setArrived("")}>×</button></div>}
     {printed && <div className="storyboard-printed" role="status"><span>The sheets are ready, with an empty box beside each picture to draw in.</span><button type="button" onClick={() => void window.reed.revealInFinder(printed)}>Show in Finder</button><button type="button" aria-label="Dismiss" onClick={() => setPrinted(null)}>×</button></div>}
     {error && !inspectorOpen && <div className="error-banner" role="alert">{error}</div>}
     <div className="storyboard-strip">{items.length === 0 && <div className="workspace-empty">No shots yet. Add a shot for what the player watches, and a play block for what the player does.</div>}

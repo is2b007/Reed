@@ -30,6 +30,7 @@ const api: ReedDesktopApi = {
   validate: () => ipcRenderer.invoke("reed:validate"),
   findLines: (filters) => ipcRenderer.invoke("reed:find", filters),
   getStoryboardPicture: (relativePath) => ipcRenderer.invoke("reed:storyboard-picture", relativePath) as Promise<string>,
+  takeInStoryboardDrawings: () => ipcRenderer.invoke("reed:storyboard-drawings"),
   chooseStoryboardPicture: () => ipcRenderer.invoke("reed:choose-storyboard-picture") as Promise<string | null>,
   getDroppedFilePath: (file) => webUtils.getPathForFile(file),
   getReviewDiff: () => ipcRenderer.invoke("reed:review-diff"),

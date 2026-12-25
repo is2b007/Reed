@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { GitBranchNameSchema } from "@reed/schema";
 import { ConflictError, ReedError } from "./errors.js";
+import type { ReedProject } from "./project.js";
 
 const execFileAsync = promisify(execFile);
 const reedGitignoreBlock = `# Reed local database and generated handoff files\n.reed/\n.DS_Store\nexports/*\n!exports/reed-project.json\n`;
@@ -656,6 +658,13 @@ export async function setProjectGitRemote(root: string, url: string | null): Pro
 
 const autoSyncNetworkTimeout = 60_000;
 
+export interface StoryboardDrawingsResult {
+  /** Labels of the shots that got a new drawing. */
+  added: string[];
+  /** Drawings for shots this project does not have. */
+  unknown: number;
+}
+
 export function autoSyncCheckpointName(now = new Date()): string {
   return `Autosave ${now.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
@@ -692,4 +701,52 @@ export async function autoSyncProjectGit(root: string, options: { push: boolean;
   if (!pushed.ok) return result("push-failed", `Could not push: ${cleanOutput(pushed.stderr).split("\n").pop() || "the remote refused the push"}`);
   status = await inspectProjectGit(projectRoot);
   return result("pushed", "Autosaved and pushed.", true);
+}
+
+const drawingsRemoteRef = "refs/remotes/origin/reed-drawings";
+/** The last drawings commit this copy of the project has taken in. Local only, never pushed. */
+const drawingsTakenRef = "refs/reed/drawings-taken";
+
+/**
+ * Takes pen drawings that Reed on a tablet sent to the `reed-drawings` branch and puts each one in the drawing slot of
+ * its shot. Only drawings that changed since the last time are read, so a drawing replaced or cleared here stays so.
+ * Reads one branch. The story's own branch and the working tree's Git state are not touched.
+ */
+export async function takeInStoryboardDrawings(reed: ReedProject): Promise<StoryboardDrawingsResult> {
+  const root = await canonicalPath(reed.paths.root);
+  const status = await inspectProjectGit(root);
+  if (!status.initialized || !status.remote) return { added: [], unknown: 0 };
+  const fetched = await runGit(root, ["fetch", "--quiet", "origin", `+refs/heads/reed-drawings:${drawingsRemoteRef}`], { timeout: autoSyncNetworkTimeout });
+  if (!fetched.ok) {
+    if (/couldn't find remote ref/iu.test(fetched.stderr)) return { added: [], unknown: 0 };
+    throw new ReedError("Could not reach the remote for new drawings", "GIT_FETCH_FAILED", { stderr: cleanOutput(fetched.stderr) });
+  }
+  const tip = cleanOutput((await runGit(root, ["rev-parse", "--verify", "--quiet", drawingsRemoteRef])).stdout);
+  const taken = await runGit(root, ["rev-parse", "--verify", "--quiet", drawingsTakenRef]);
+  if (taken.ok && cleanOutput(taken.stdout) === tip) return { added: [], unknown: 0 };
+  const changed = taken.ok ? await runGit(root, ["diff-tree", "-r", "--name-only", "--diff-filter=AM", cleanOutput(taken.stdout), tip, "--", "drawings"]) : null;
+  const listed = changed?.ok ? changed : await runGit(root, ["ls-tree", "-r", "--name-only", tip, "--", "drawings"]);
+  if (!listed.ok) throw new ReedError("Could not read the new drawings", "GIT_READ_FAILED", { stderr: cleanOutput(listed.stderr) });
+
+  const items = new Map(reed.listStoryboard().map((item) => [item.id, item.label]));
+  const added: string[] = [];
+  let unknown = 0;
+  const folder = await mkdtemp(path.join(tmpdir(), "reed-drawings-"));
+  try {
+    for (const name of listed.stdout.split("\n")) {
+      const id = /^drawings\/([A-Za-z0-9-]{1,80})\.png$/u.exec(name)?.[1];
+      if (!id) continue;
+      const label = items.get(id);
+      if (!label) { unknown += 1; continue; }
+      const file = path.join(folder, `${id}.png`);
+      const { stdout } = await execFileAsync("git", ["cat-file", "blob", `${tip}:${name}`], { cwd: root, encoding: "buffer", maxBuffer: 48 * 1024 * 1024 });
+      await writeFile(file, stdout);
+      await reed.setStoryboardPicture({ id, slot: "drawing", filePath: file, source: "human" });
+      added.push(label);
+    }
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+  await runGit(root, ["update-ref", drawingsTakenRef, tip]);
+  return { added, unknown };
 }

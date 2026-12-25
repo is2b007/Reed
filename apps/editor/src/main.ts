@@ -27,6 +27,7 @@ import {
   mergeProjectGitHubPullRequest,
   pushProjectGitHub,
   readStoryboardPicture,
+  takeInStoryboardDrawings,
   reviewProjectGitHubPullRequest,
   setProjectGitRemote,
   validateProject,
@@ -546,6 +547,7 @@ function registerIpc(): void {
     await exportProjectJson(project);
     return pushProjectGitHub(project.paths.root);
   }));
+  ipcMain.handle("reed:storyboard-drawings", () => serializeGit(() => takeInStoryboardDrawings(requireGitHubProject())));
   ipcMain.handle("reed:github-pr-create", (_event, input: Parameters<typeof createProjectGitHubPullRequest>[1]) => serializeGit(async () => {
     const project = requireGitHubProject();
     await exportProjectJson(project);
@@ -684,6 +686,7 @@ void app.whenReady().then(async () => {
     projectRoot: () => reed?.paths.root ?? null,
     canPush: () => reed?.getProject().pullRequestProvider === "github",
     exportProject: async () => { if (reed) await exportProjectJson(reed); },
+    takeInDrawings: async () => reed && reed.listStoryboard().length > 0 ? (await takeInStoryboardDrawings(reed)).added.length : 0,
     serialize: serializeGit,
     publish: (state) => { if (window && !window.isDestroyed()) window.webContents.send("reed:auto-sync-changed", state); },
     persist: async (settings) => { autoSyncSettings = settings; await saveAppSettings(); },

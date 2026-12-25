@@ -9,6 +9,7 @@ import type {
   ProjectPullRequestHandoff,
   ProjectSnapshot,
   SearchResult,
+  StoryboardDrawingsResult,
   ValidationReport,
 } from "@reed/core";
 import type { RecentProject } from "./recent-projects.js";
@@ -88,6 +89,8 @@ export interface ReedDesktopApi {
   /** A picture stored in the project's storyboard folder, as a data URL. */
   getStoryboardPicture(relativePath: string): Promise<string>;
   chooseStoryboardPicture(): Promise<string | null>;
+  /** Fetches pen drawings that Reed on a tablet sent, and puts them beside their shots. */
+  takeInStoryboardDrawings(): Promise<StoryboardDrawingsResult>;
   /** Where a file dropped onto the window lives on disk; empty for anything that is not a file. */
   getDroppedFilePath(file: File): string;
   getReviewDiff(): Promise<MutationRecord[]>;
