@@ -6,6 +6,8 @@ Run `export-pixelcrushers` from the CLI/MCP or choose **Single dialogue database
 
 Each export contains actors, declared variables, conversations, entries, START entry `0`, conditions, scripts, sequences, canvas positions, groups, prioritized local/cross-conversation links, localized fields, and a custom `Line ID` field. The companion manifest maps `{LineID}.wav` to the Pixel Crushers entry tag. Descriptions are stamped `GENERATED — DO NOT HAND-EDIT`.
 
+When the project has storyboards, `reed-storyboard.json` is written beside the database. It lists every shot and play block in order with its length, lens, Line IDs, and voice file names, for tools that build cutscenes in the engine. The Dialogue System does not read it.
+
 Partition Base ID ranges are persisted. Validation blocks overlapping ranges before output, so multiple databases can be loaded or merged without regenerating IDs.
 
 ## Import into Unity

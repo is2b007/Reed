@@ -174,4 +174,40 @@ class ReedCoreTest {
         val saved = core.upsertVariable(created.project.id, null, "Gold", "number", kotlinx.serialization.json.JsonPrimitive(5), "", created.project.version)
         assertEquals("5", saved.value.initialValue.toString())
     }
+
+    @Test
+    fun storyboardsRoundTripAndStayOutOfProjectsWithoutThem() {
+        val created = core.createProject("Harbour", "harbour")
+        assertTrue(!core.exportProjectJson(created.project.id).contains("\"storyboard\""))
+
+        val scene = created.scenes.single()
+        val shot = StoryboardItemRecord(
+            id = "shot-1", projectId = created.project.id, sceneId = scene.id, kind = StoryboardItemKind.SHOT, position = 0,
+            part = "Arrival", label = "A1", description = "Ομίχλη πάνω στο νερό", lensMm = 50.0, seconds = 8.0,
+            lineIds = listOf("harbour-0000000001"), picturePath = "storyboard/arrival/a1-picture-0123456789.png",
+            createdAt = scene.createdAt, updatedAt = scene.updatedAt,
+        )
+        val play = shot.copy(
+            id = "play-1", kind = StoryboardItemKind.PLAY, position = 1, label = "P1", lensMm = null, seconds = null,
+            lineIds = emptyList(), picturePath = null, gameView = true, shownPicture = StoryboardPictureSlot.DRAWING,
+        )
+        core.importSnapshot(created.copy(storyboard = listOf(shot, play)))
+        val first = core.exportProjectJson(created.project.id)
+        core.importSnapshot(first)
+
+        assertEquals(listOf(shot, play), core.exportSnapshot(created.project.id).storyboard)
+        assertEquals(first, core.exportProjectJson(created.project.id))
+    }
+
+    @Test
+    fun databasesFromBeforeStoryboardsKeepTheirProjects() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "upgrade-${System.nanoTime()}.sqlite"
+        val projectId = ReedCore(context, name).use { it.createProject("Older", "older").project.id }
+        context.openOrCreateDatabase(name, 0, null).use { db ->
+            db.execSQL("DROP TABLE storyboard_items")
+            db.version = 1
+        }
+        ReedCore(context, name).use { assertEquals("Older", it.exportSnapshot(projectId).project.name) }
+    }
 }

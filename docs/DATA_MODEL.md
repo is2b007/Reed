@@ -10,6 +10,7 @@
 - A conversation maps one-to-one to a Pixel Crushers conversation and is an optimistic-concurrency aggregate.
 - A node is `start`, `line`, `choice`, or `group`. Text is stored separately per language so graph structure and content can change independently.
 - Links can target another conversation and store an explicit priority.
+- A scene may also own a storyboard: an ordered list of shots, which are watched, and play blocks, which are played.
 
 ## Permanent identifiers
 
@@ -18,6 +19,15 @@
 - Every conversation receives a permanent numeric ID inside its persisted database partition.
 - Every entry receives a permanent numeric ID inside its conversation; START is always entry `0`.
 - Export never recomputes these mappings. This protects localization, audio filenames, cross-links, and Unity saved-game references.
+
+## Storyboards
+
+Every storyboard item belongs to one scene and one named part of it. Items of the same part always stay together. A label such as `B4` or `P2` is unique inside its scene and is the name people use for a shot.
+
+- `seconds` is the length of a shot. For a play block it is an estimate, and exports mark it as one. Empty means the item takes no time of its own.
+- `lineIds` holds permanent Line IDs in speaking order. Validation reports `STORYBOARD_LINE_MISSING` when a line has left the script.
+- An item has two picture slots, `picture` and `drawing`, and remembers which one to show. Images are copied into `storyboard/<scene>/` inside the project, named by content, and never overwritten. The database stores only the relative path.
+- The export contains the `storyboard` field only when at least one item exists, so projects without storyboards still open in Reed 0.2.3 and older. Those versions refuse a project that has one.
 
 ## Production states
 
