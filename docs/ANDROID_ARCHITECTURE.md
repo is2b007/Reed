@@ -75,6 +75,8 @@ Hardware input is part of the main path:
 
 Stylus feedback uses a border change plus an explicit `PEN HOVER`/`ERASER HOVER` label, so it remains legible on the grayscale display and is not encoded by color alone. Hover targets reserve a 44dp action area and never change the node's measured height. Reed leaves palm rejection and handwriting dispatch to Sol:OS rather than installing a competing gesture filter.
 
+Storyboards are stored, imported, and exported on Android without loss. There is no Android screen for them yet, and a checkpoint still stages only the project export.
+
 ## Verification
 
 `core` tests cover deterministic Unicode round trips, optimistic concurrency, voice rework, and confirmed deletion. `git` tests create a local bare repository and exercise checkpoint/push without network. Remote and app tests cover relay URL hardening, Android MCP Unicode mutations and guardrails, pen hit testing, and the foreground-service boundary. The offline-boundary test rejects general network clients outside the Git and Remote Agent modules. Android lint and a debug APK build are release gates, followed by a real-device DC-1 pass for launch, rotation, split-screen, touch, keyboard, mouse, trackpad, stylus hover/barrel/eraser, suspend/resume, background Claude access, and offline restart.

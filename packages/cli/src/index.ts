@@ -13,12 +13,15 @@ import {
   exportProjectJson,
   exportPixelCrushers,
   exportScreenplay,
+  exportStoryboard,
+  exportStoryboardSheets,
   exportVoicePackage,
   getVoiceBudget,
   getSchemaDescriptor,
   initializeProjectGit,
   inspectProjectGit,
   setProjectGitRemote,
+  storyboardPace,
   validateProject,
   GAME_EXPORT_FORMATS,
   type GameExportFormat,
@@ -334,6 +337,110 @@ program.command("declare-variable")
     print(await useProject(command, (project) => project.declareVariable({ name, type: options.type, initialValue, description: options.description, expectedVersion: options.expectedVersion, source: globals(command).source })), command);
   });
 
+function seconds(value: string): number | null {
+  if (value === "none") return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) throw new Error(`Expected a number of seconds or "none", received ${value}`);
+  return parsed;
+}
+
+interface StoryboardFieldOptions {
+  part?: string; label?: string; title?: string; description?: string; camera?: string; lens?: number | null; gameView?: boolean;
+  seconds?: number | null; sound?: string; startsWhen?: string; endsWhen?: string; lines?: string; expectedVersion?: number;
+}
+
+function storyboardFields(command: Command): Command {
+  return command
+    .option("--part <name>", "part of the scene it belongs to")
+    .option("--label <label>", "short label such as B2; unique in the scene")
+    .option("--title <text>", "name of a play block")
+    .option("--description <text>", "what we see, or what the player does")
+    .option("--camera <text>", "camera placement and movement")
+    .option("--lens <millimetres>", "focal length, or none", seconds)
+    .option("--game-view", "shot uses the game's own camera")
+    .option("--no-game-view", "shot uses its own camera")
+    .option("--seconds <number>", "length, or none when it takes no time of its own", seconds)
+    .option("--sound <text>", "sound and music")
+    .option("--starts-when <text>", "what starts a play block")
+    .option("--ends-when <text>", "what ends a play block")
+    .option("--lines <ids>", "comma-separated Line IDs spoken in it; an empty value clears them")
+    .option("--expected-version <number>", "project version", integer);
+}
+
+function storyboardValues({ lens, lines, ...options }: StoryboardFieldOptions) {
+  return { ...options, lensMm: lens, lineIds: lines?.split(",").map((value) => value.trim()).filter(Boolean) };
+}
+
+program.command("list-storyboard").description("read the storyboard and its pace, watched against played").option("--scene <id>")
+  .action(async (options: { scene?: string }, command: Command) => print(await useProject(command, (project) => {
+    const items = project.listStoryboard(options.scene);
+    return project.listScenes().filter((scene) => items.some((item) => item.sceneId === scene.id)).map((scene) => {
+      const own = items.filter((item) => item.sceneId === scene.id);
+      return { sceneId: scene.id, sceneName: scene.name, pace: storyboardPace(own), items: own };
+    });
+  }), command));
+
+storyboardFields(program.command("add-shot").description("add a shot or a play block to a scene's storyboard").argument("<scene-id>"))
+  .addOption(new Option("--kind <kind>").choices(["shot", "play"]).default("shot"))
+  .option("--before <id>", "insert before this storyboard item")
+  .action(async (sceneId: string, { kind, before, ...options }: StoryboardFieldOptions & { kind: "shot" | "play"; before?: string }, command: Command) => {
+    print(await useProject(command, (project) => project.addStoryboardItem({ sceneId, kind, beforeId: before, ...storyboardValues(options), source: globals(command).source })), command);
+  });
+
+storyboardFields(program.command("update-shot").description("update a shot or play block").argument("<id>"))
+  .addOption(new Option("--show <slot>", "which image the storyboard shows").choices(["picture", "drawing"]))
+  .action(async (id: string, { show, ...options }: StoryboardFieldOptions & { show?: "picture" | "drawing" }, command: Command) => {
+    print(await useProject(command, (project) => project.updateStoryboardItem({ id, ...storyboardValues(options), shownPicture: show, source: globals(command).source })), command);
+  });
+
+program.command("move-shot").description("move a shot or play block to another place in its scene").argument("<id>")
+  .option("--before <id>", "place it before this item; without it, at the end of its part")
+  .option("--part <name>", "move it into this part")
+  .option("--expected-version <number>", "project version", integer)
+  .action(async (id: string, options: { before?: string; part?: string; expectedVersion?: number }, command: Command) => {
+    print(await useProject(command, (project) => project.moveStoryboardItem({ id, beforeId: options.before ?? null, part: options.part, expectedVersion: options.expectedVersion, source: globals(command).source })), command);
+  });
+
+program.command("update-storyboard-part").description("rename a part of a storyboard or move it as a whole").argument("<scene-id>").argument("<part>")
+  .option("--name <name>", "new name")
+  .option("--before <part>", "move it before this part")
+  .option("--to-end", "move it to the end", false)
+  .option("--expected-version <number>", "project version", integer)
+  .action(async (sceneId: string, part: string, options: { name?: string; before?: string; toEnd: boolean; expectedVersion?: number }, command: Command) => {
+    print(await useProject(command, (project) => project.updateStoryboardPart({ sceneId, part, name: options.name, beforePart: options.toEnd ? null : options.before, expectedVersion: options.expectedVersion, source: globals(command).source })), command);
+  });
+
+program.command("delete-shot").description("delete a shot or play block after exact label confirmation").argument("<id>")
+  .requiredOption("--confirm <label>")
+  .option("--expected-version <number>", "project version", integer)
+  .action(async (id: string, options: { confirm: string; expectedVersion?: number }, command: Command) => {
+    print(await useProject(command, (project) => project.deleteStoryboardItem({ id, confirmation: options.confirm, expectedVersion: options.expectedVersion, source: globals(command).source })), command);
+  });
+
+program.command("set-shot-picture").description("copy a PNG or JPEG into the project as a shot's picture or drawing").argument("<id>").argument("[file]")
+  .addOption(new Option("--slot <slot>").choices(["picture", "drawing"]).default("picture"))
+  .option("--clear", "take the image off the shot; the file stays in the project", false)
+  .option("--expected-version <number>", "project version", integer)
+  .action(async (id: string, file: string | undefined, options: { slot: "picture" | "drawing"; clear: boolean; expectedVersion?: number }, command: Command) => {
+    if (Boolean(file) === options.clear) throw new Error("Provide an image file or --clear");
+    print(await useProject(command, (project) => project.setStoryboardPicture({ id, slot: options.slot, filePath: file ?? null, expectedVersion: options.expectedVersion, source: globals(command).source })), command);
+  });
+
+program.command("import-storyboard").description("add a JSON list of shots and play blocks to a scene, all or nothing").argument("<scene-id>").argument("<file>")
+  .option("--expected-version <number>", "project version", integer)
+  .action(async (sceneId: string, file: string, options: { expectedVersion?: number }, command: Command) => {
+    const parsed = JSON.parse(await readFile(file, "utf8")) as unknown;
+    const items = Array.isArray(parsed) ? parsed : (parsed as { items?: unknown }).items;
+    if (!Array.isArray(items)) throw new Error("Expected a JSON list of storyboard items, or an object with items");
+    const folder = path.dirname(path.resolve(file));
+    const resolved = (items as Array<Record<string, unknown>>).map((item) => ({
+      ...item,
+      ...(typeof item.picture === "string" ? { picture: path.resolve(folder, item.picture) } : {}),
+      ...(typeof item.drawing === "string" ? { drawing: path.resolve(folder, item.drawing) } : {}),
+    }));
+    print(await useProject(command, (project) => project.importStoryboard({ sceneId, items: resolved, expectedVersion: options.expectedVersion, source: globals(command).source })), command);
+  });
+
 program.command("list-scenes").description("list scenes").action(async (_options: unknown, command: Command) => {
   print(await useProject(command, (project) => project.listScenes()), command);
 });
@@ -471,6 +578,13 @@ program.command("voice-budget").description("show per-character line, word, and 
 program.command("export-screenplay").description("export a golden-path Markdown read script")
   .option("--language <code>").option("--reference-language <code>")
   .action(async (options: { language?: string; referenceLanguage?: string }, command: Command) => print(await useProject(command, (project) => exportScreenplay(project, options.language, options.referenceLanguage)), command));
+
+program.command("export-storyboard").description("write ordered cuts, lengths, and Line IDs as JSON for a game engine").option("-o, --output <directory>")
+  .action(async (options: { output?: string }, command: Command) => print(await useProject(command, (project) => exportStoryboard(project, { outputDirectory: options.output })), command));
+
+program.command("export-storyboard-sheets").description("print a scene's storyboard as PDF, with an empty box beside each picture to draw in").argument("<scene-id>")
+  .option("--language <code>").option("-o, --output <directory>")
+  .action(async (sceneId: string, options: { language?: string; output?: string }, command: Command) => print(await useProject(command, (project) => exportStoryboardSheets(project, { sceneId, language: options.language, outputDirectory: options.output })), command));
 
 program.command("schema").description("print the machine-readable command vocabulary")
   .action((_options: unknown, command: Command) => print(getSchemaDescriptor(), command));

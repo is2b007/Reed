@@ -7,19 +7,26 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
   AddNodeInputSchema,
+  AddStoryboardItemInputSchema,
   CreateConversationInputSchema,
   CreateSceneInputSchema,
   DeclareVariableInputSchema,
   DeleteNodeInputSchema,
+  DeleteStoryboardItemInputSchema,
   ImportConversationInputSchema,
+  ImportStoryboardInputSchema,
   LinkNodesInputSchema,
+  MoveStoryboardItemInputSchema,
   SetLineStatusInputSchema,
   SetNodeTextInputSchema,
+  SetStoryboardPictureInputSchema,
   UnlinkNodesInputSchema,
   UpdateConversationInputSchema,
   UpdateNodeInputSchema,
   UpdateProjectInputFields,
   UpdateSceneInputSchema,
+  UpdateStoryboardItemInputSchema,
+  UpdateStoryboardPartInputSchema,
   UpsertCharacterInputSchema,
 } from "@reed/schema";
 import {
@@ -27,8 +34,10 @@ import {
   ReedProject,
   exportGameData,
   exportPixelCrushers,
+  exportStoryboard,
   exportVoicePackage,
   getSchemaDescriptor,
+  storyboardPace,
   validateProject,
 } from "@reed/core";
 
@@ -108,6 +117,20 @@ register("set_line_status", "Set an agent-authored line up to Polished. Edited a
 register("upsert_character", "Create or update a cast entry with a persistent actor ID.", UpsertCharacterInputSchema, (args) => project.upsertCharacter({ ...args, source: "agent" }));
 register("declare_variable", "Create or update a typed condition variable with a persistent numeric ID.", DeclareVariableInputSchema, (args) => project.declareVariable({ ...args, source: "agent" }));
 register("import_conversation_json", "Bulk-create and deterministically auto-layout a complete conversation graph.", ImportConversationInputSchema, (args) => project.importConversation({ ...args, source: "agent" }));
+register("get_storyboard", "Read one scene's storyboard in order, with its pace: seconds watched, seconds played, and the longest run of shots without play.", z.object({ sceneId: z.string().uuid() }), ({ sceneId }) => {
+  const items = project.listStoryboard(sceneId);
+  return { pace: storyboardPace(items), items };
+});
+register("add_storyboard_item", "Add a shot (watched) or a play block (played, seconds are an estimate) to a scene's storyboard. Omit the label to continue the part's numbering.", AddStoryboardItemInputSchema, (args) => project.addStoryboardItem({ ...args, source: "agent" }));
+register("update_storyboard_item", "Update what a shot or play block shows, its camera, length, sound, spoken Line IDs, or which image is shown.", UpdateStoryboardItemInputSchema, (args) => project.updateStoryboardItem({ ...args, source: "agent" }));
+register("move_storyboard_item", "Move a shot or play block before another one, or to the end of a part.", MoveStoryboardItemInputSchema, (args) => project.moveStoryboardItem({ ...args, source: "agent" }));
+register("update_storyboard_part", "Rename a part of a scene's storyboard or move it as a whole.", UpdateStoryboardPartInputSchema, (args) => project.updateStoryboardPart({ ...args, source: "agent" }));
+register("delete_storyboard_item", "Delete a shot or play block only when confirmation exactly matches its label.", DeleteStoryboardItemInputSchema, (args) => project.deleteStoryboardItem({ ...args, source: "agent" }));
+register("set_storyboard_picture", "Copy a local PNG or JPEG into the project as a shot's picture or drawing. Null clears the slot.", SetStoryboardPictureInputSchema, (args) => project.setStoryboardPicture({ ...args, source: "agent" }));
+register("import_storyboard_json", "Add a whole list of shots and play blocks to a scene, all or nothing.", ImportStoryboardInputSchema, (args) => project.importStoryboard({ ...args, source: "agent" }));
+register("export_storyboard", "Export ordered cuts, lengths, and Line IDs as JSON for a game engine.", z.object({
+  outputDirectory: z.string().optional().describe("Inside the project; relative paths resolve under exports/"),
+}), (args) => exportStoryboard(project, { outputDirectory: projectOutputDirectory(args.outputDirectory) }));
 register("export_pixelcrushers", "Validate and export local Pixel Crushers DialogueDatabase JSON.", z.object({
   mode: z.enum(["single", "partitioned"]).default("single"), outputDirectory: z.string().optional().describe("Inside the project; relative paths resolve under exports/"), allowInvalid: z.boolean().default(false),
 }), (args) => exportPixelCrushers(project, { ...args, outputDirectory: projectOutputDirectory(args.outputDirectory) }));

@@ -88,6 +88,20 @@ export function validateProject(reed: ReedProject): ValidationReport {
     }
   }
 
+  const storyboard = reed.listStoryboard();
+  if (storyboard.length > 0) {
+    const lineIds = new Set((reed.db.prepare("SELECT line_id FROM dialogue_nodes").all() as Row[]).map((row) => text(row.line_id)));
+    for (const item of storyboard) {
+      for (const lineId of item.lineIds) {
+        if (lineIds.has(lineId)) continue;
+        issues.push({
+          code: "STORYBOARD_LINE_MISSING", severity: "warning", projectId: project.id, sceneId: item.sceneId, lineId,
+          message: `Storyboard ${item.kind === "play" ? "play block" : "shot"} ${item.label} uses line ${lineId}, which is no longer in the script`,
+        });
+      }
+    }
+  }
+
   const invalidLinks = reed.db.prepare(`SELECT dl.id, dl.origin_conversation_id, dl.destination_conversation_id,
     origin.conversation_id AS actual_origin, destination.conversation_id AS actual_destination
     FROM dialogue_links dl

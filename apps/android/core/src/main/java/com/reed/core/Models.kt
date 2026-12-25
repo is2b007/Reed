@@ -1,5 +1,7 @@
 package com.reed.core
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -217,10 +219,50 @@ data class ReviewSnapshotRecord(
 )
 
 @Serializable
+enum class StoryboardItemKind {
+    @SerialName("shot") SHOT,
+    @SerialName("play") PLAY,
+}
+
+@Serializable
+enum class StoryboardPictureSlot {
+    @SerialName("picture") PICTURE,
+    @SerialName("drawing") DRAWING,
+}
+
+/** One card of a scene's storyboard: a shot that is watched, or a play block that is played. */
+@Serializable
+data class StoryboardItemRecord(
+    val id: String,
+    val projectId: String,
+    val sceneId: String,
+    val kind: StoryboardItemKind,
+    val position: Int,
+    val part: String = "",
+    val label: String,
+    val title: String = "",
+    val description: String = "",
+    val camera: String = "",
+    val lensMm: Double? = null,
+    val gameView: Boolean = false,
+    val seconds: Double? = null,
+    val sound: String = "",
+    val startsWhen: String = "",
+    val endsWhen: String = "",
+    val lineIds: List<String> = emptyList(),
+    val picturePath: String? = null,
+    val drawingPath: String? = null,
+    val shownPicture: StoryboardPictureSlot = StoryboardPictureSlot.PICTURE,
+    val createdAt: String,
+    val updatedAt: String,
+)
+
+@Serializable
 data class ProjectAllocationLedger(
     val entryNumericIds: Map<String, Int> = emptyMap(),
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class ProjectSnapshot(
     val format: String = "reed-project",
@@ -234,6 +276,9 @@ data class ProjectSnapshot(
     val variables: List<VariableRecord> = emptyList(),
     val partitions: List<DatabasePartitionRecord> = emptyList(),
     val reviewSnapshots: List<ReviewSnapshotRecord> = emptyList(),
+    /** Left out while empty, so projects without storyboards still open in older Reed versions. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val storyboard: List<StoryboardItemRecord> = emptyList(),
     val allocations: ProjectAllocationLedger? = null,
 )
 

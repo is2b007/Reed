@@ -13,11 +13,12 @@ import type {
 } from "@reed/core";
 import type { RecentProject } from "./recent-projects.js";
 
-export type WorkspaceId = "graph" | "beats" | "playtest" | "translation" | "characters" | "variables" | "validation" | "review" | "production" | "history" | "read";
+export type WorkspaceId = "graph" | "beats" | "storyboard" | "playtest" | "translation" | "characters" | "variables" | "validation" | "review" | "production" | "history" | "read";
 export type ExportKind =
   | "project" | "pixel-single" | "pixel-partitioned" | "voice" | "screenplay"
   | "game-json" | "game-csv" | "unity-localization" | "godot"
-  | "unreal-string-table" | "yarn-spinner" | "gettext" | "xliff-2.0";
+  | "unreal-string-table" | "yarn-spinner" | "gettext" | "xliff-2.0"
+  | "storyboard" | "storyboard-sheets";
 export type SaveStateStatus = "saved" | "dirty" | "saving" | "error";
 export interface SaveStateEvent { status: SaveStateStatus; at?: string; message?: string; }
 export type AppearancePreference = "system" | "light" | "dark";
@@ -66,6 +67,7 @@ export type MutationName =
   | "updateProject" | "createLevel" | "createScene" | "updateScene" | "createConversation" | "updateConversation" | "createPartition"
   | "addNode" | "linkNodes" | "unlinkNodes" | "updateNode" | "deleteNode"
   | "setNodeText" | "setLineStatus" | "setVoiceStatus"
+  | "addStoryboardItem" | "updateStoryboardItem" | "moveStoryboardItem" | "updateStoryboardPart" | "deleteStoryboardItem" | "setStoryboardPicture"
   | "upsertCharacter" | "declareVariable" | "approveReview" | "createBackup";
 
 export interface ReedDesktopApi {
@@ -83,6 +85,11 @@ export interface ReedDesktopApi {
   mutate(name: MutationName, input: unknown): Promise<unknown>;
   validate(): Promise<ValidationReport>;
   findLines(filters: { query?: string; characterId?: string; tag?: string; status?: string; language?: string; missingLanguage?: string }): Promise<SearchResult[]>;
+  /** A picture stored in the project's storyboard folder, as a data URL. */
+  getStoryboardPicture(relativePath: string): Promise<string>;
+  chooseStoryboardPicture(): Promise<string | null>;
+  /** Where a file dropped onto the window lives on disk; empty for anything that is not a file. */
+  getDroppedFilePath(file: File): string;
   getReviewDiff(): Promise<MutationRecord[]>;
   export(kind: ExportKind, options?: Record<string, unknown>): Promise<unknown>;
   getProjectGitStatus(): Promise<ProjectGitStatus>;

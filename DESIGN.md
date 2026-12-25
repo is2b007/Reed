@@ -132,6 +132,10 @@ Treat review like a content pull request. Group changes by scene and conversatio
 
 Use a focused reading column with speaker, text, and choices. Keep variable controls and path history in side panels. A jump-back action should restore both the dialogue position and condition state.
 
+### Storyboard
+
+Show a scene as cards in reading order, grouped by part. Shots are watched and play blocks are played; tell them apart by label and shape as well as color. Keep the pace bar above the cards, with the longest unbroken stretch of watching named in words. The text of a line stays in the script: a card only points to it.
+
 ### Validation
 
 Lead with a severity-filtered issue list, not generic metric cards. Selecting an issue must jump to the exact node, field, language cell, variable, or Base ID range.
@@ -163,3 +167,4 @@ Lead with a severity-filtered issue list, not generic metric cards. Selecting an
 | 2026-07-18 | GitHub is an optional per-project workspace | Keeps authoring fully offline while giving teams explicit in-app repository and PR controls without Terminal. |
 | 2026-07-18 | Native adaptive Android workspace for the Daylight DC-1 | Preserves Reed's production density while supporting grayscale, portrait, landscape, split-screen, touch, keyboard, mouse, and trackpad input. |
 | 2026-07-19 | Foreground, time-limited Android Remote Agent Access | Lets Claude Android edit the active local project through guarded MCP tools while keeping the connection explicit, revocable, and separate from Git. |
+| 2026-12-26 | Storyboards live beside the script | A shot points to permanent Line IDs, so pictures, pacing, and dialogue stay one project and one source of truth. |

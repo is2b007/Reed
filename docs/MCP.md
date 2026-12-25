@@ -12,7 +12,7 @@ node /absolute/path/to/Reed/apps/mcp/dist/index.js --project /absolute/path/to/p
 
 ## Read tools
 
-`list_projects`, `list_scenes`, `list_conversations`, `get_conversation`, `find_lines`, `get_validation_report`, `get_schema`, `list_characters`, and `list_variables`.
+`list_projects`, `list_scenes`, `list_conversations`, `get_conversation`, `find_lines`, `get_validation_report`, `get_schema`, `list_characters`, `list_variables`, and `get_storyboard`.
 
 The `reed://schema` resource exposes the same schema descriptor for clients that prefer MCP resources.
 
@@ -22,6 +22,7 @@ The `reed://schema` resource exposes the same schema descriptor for clients that
 - Structure: `create_scene`, `create_conversation`, `add_dialogue_node`, `link_nodes`, `unlink_nodes`, `delete_node`.
 - Content: `update_node_text`, `set_line_text`, `set_node_menu_text`, `update_node`, `set_node_conditions`, `set_node_sequence`, `add_tags`, `set_line_status`.
 - Registries: `upsert_character`, `declare_variable`.
+- Storyboards: `add_storyboard_item`, `update_storyboard_item`, `move_storyboard_item`, `update_storyboard_part`, `delete_storyboard_item`, `set_storyboard_picture`, `import_storyboard_json`, `export_storyboard`.
 - Bulk: `import_conversation_json`, including deterministic breadth-first auto-layout.
 - Handoff: `export_pixelcrushers`, `export_voice`, `export_game_data`. Voice export accepts `language`, `characterIds`, `voiceStatuses`, and `lineStatuses`, and writes a studio master PDF, individual actor PDFs, an XLSX session tracker, and CSV interchange data. Game-data export accepts a common engine/interchange `format`, optional enabled `languages`, and an optional local output directory.
 
