@@ -3,6 +3,7 @@ import { atomicWriteFile } from "./atomic-write.js";
 import { ConflictError } from "./errors.js";
 import type { DialogueNodeRecord } from "./models.js";
 import type { ReedProject } from "./project.js";
+import { exportStoryboard } from "./storyboard.js";
 import { validateProject } from "./validation.js";
 
 export interface PixelCrushersField {
@@ -180,5 +181,6 @@ export async function exportPixelCrushers(reed: ReedProject, options: PixelCrush
   };
   const manifestPath = path.join(outputDirectory, "reed-pixelcrushers-manifest.json");
   await atomicJson(manifestPath, manifest);
-  return { outputs, manifestPath, validation: report };
+  const storyboardPath = reed.listStoryboard().length > 0 ? (await exportStoryboard(reed, { outputDirectory })).jsonPath : null;
+  return { outputs, manifestPath, storyboardPath, validation: report };
 }

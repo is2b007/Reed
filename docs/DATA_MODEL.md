@@ -10,6 +10,7 @@
 - A conversation maps one-to-one to a Pixel Crushers conversation and is an optimistic-concurrency aggregate.
 - A node is `start`, `line`, `choice`, or `group`. Text is stored separately per language so graph structure and content can change independently.
 - Links can target another conversation and store an explicit priority.
+- A scene may also own a storyboard: an ordered list of shots, which are watched, and play blocks, which are played.
 
 ## Permanent identifiers
 
@@ -19,13 +20,24 @@
 - Every entry receives a permanent numeric ID inside its conversation; START is always entry `0`.
 - Export never recomputes these mappings. This protects localization, audio filenames, cross-links, and Unity saved-game references.
 
+## Storyboards
+
+Every storyboard item belongs to one scene and one named part of it. Items of the same part always stay together. A label such as `B4` or `P2` is unique inside its scene and is the name people use for a shot.
+
+- `seconds` is the length of a shot. For a play block it is an estimate, and exports mark it as one. Empty means the item takes no time of its own.
+- `lineIds` holds permanent Line IDs in speaking order. Validation reports `STORYBOARD_LINE_MISSING` when a line has left the script.
+- A `|` in a line's text marks where a long subtitle changes to its next piece. The storyboard hides the mark, and its film shows the pieces one after the other. Exports keep the text as written.
+- An item has two picture slots, `picture` and `drawing`, and remembers which one to show. Images are copied into `storyboard/<scene>/` inside the project, named by content, and never overwritten. The database stores only the relative path.
+- Drawings made on a tablet arrive through the Git branch `reed-drawings` and fill the drawing slot. See [Android architecture](ANDROID_ARCHITECTURE.md#storyboard-drawings).
+- The export contains the `storyboard` field only when at least one item exists, so projects without storyboards still open in Reed 0.2.3 and older. Those versions refuse a project that has one.
+
 ## Production states
 
 Text: `placeholder → draft → polished → edited → final`, plus `rework`.
 
 Voice: `none → placeholder → recorded → processed → final`, plus `rework`.
 
-Agents may author only through Polished. Edited and Final are human states. Final text and links require explicit force to reopen. Editing text at Recorded or later sets voice to Rework; changing Final dialogue sets line status to Rework.
+Agents may author only through Polished. Edited and Final are human states. Final text and links require explicit force to reopen. Editing text at Recorded or later sets voice to Rework, and so does editing the spoken language of a line with a placeholder voice; changing Final dialogue sets line status to Rework.
 
 ## Concurrency and history
 

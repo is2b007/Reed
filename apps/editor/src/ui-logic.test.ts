@@ -3,7 +3,8 @@ import { conditionVariableNames, createPickerPosition, evaluatePlaytestCondition
 
 describe("editor keyboard behavior", () => {
   it("maps workspace and project shortcuts only when modified", () => {
-    expect(globalShortcut("1", true)).toBe("graph");
+    expect(globalShortcut("1", true)).toBe("storyboard");
+    expect(globalShortcut("2", true)).toBe("graph");
     expect(globalShortcut("9", true)).toBe("read");
     expect(globalShortcut("0", true)).toBe("variables");
     expect(globalShortcut("k", true)).toBe("toggle-project");

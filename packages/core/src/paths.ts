@@ -6,6 +6,8 @@ export interface ReedProjectPaths {
   database: string;
   backups: string;
   exports: string;
+  storyboard: string;
+  voices: string;
 }
 
 export function resolveProjectPaths(projectRoot: string): ReedProjectPaths {
@@ -17,5 +19,7 @@ export function resolveProjectPaths(projectRoot: string): ReedProjectPaths {
     database: path.join(reedDir, "reed.sqlite"),
     backups: path.join(reedDir, "backups"),
     exports: path.join(root, "exports"),
+    storyboard: path.join(root, "storyboard"),
+    voices: path.join(root, "voices"),
   };
 }

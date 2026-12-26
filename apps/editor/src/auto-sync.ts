@@ -21,6 +21,8 @@ interface AutoSyncOptions {
   canPush(): boolean;
   /** Writes the live story to exports/reed-project.json so the checkpoint has it. */
   exportProject(): Promise<void>;
+  /** Collects drawings a tablet sent, before the checkpoint, and returns how many arrived. */
+  takeInDrawings?(): Promise<number>;
   /** Runs Git work one operation at a time, shared with the manual Git actions. */
   serialize<T>(work: () => Promise<T>): Promise<T>;
   publish(state: AutoSyncState): void;
@@ -79,11 +81,16 @@ export class AutoSyncController {
   private async perform(root: string, push: boolean): Promise<AutoSyncState> {
     this.update({ running: true });
     try {
+      let drawings = 0;
       const result: ProjectGitAutoSyncResult = await this.options.serialize(async () => {
+        const online = push && this.options.canPush();
+        // Being offline must never stop the checkpoint, and the push below reports it.
+        if (online) drawings = await this.options.takeInDrawings?.().catch(() => 0) ?? 0;
         await this.options.exportProject();
-        return (this.options.sync ?? autoSyncProjectGit)(root, { push: push && this.options.canPush() });
+        return (this.options.sync ?? autoSyncProjectGit)(root, { push: online });
       });
-      return this.update({ running: false, lastRunAt: new Date().toISOString(), lastOutcome: result.outcome, message: result.message });
+      const message = drawings > 0 ? `${drawings === 1 ? "1 new drawing" : `${drawings} new drawings`} from the tablet. ${result.message}` : result.message;
+      return this.update({ running: false, lastRunAt: new Date().toISOString(), lastOutcome: result.outcome, message });
     } catch (error) {
       return this.update({ running: false, lastRunAt: new Date().toISOString(), lastOutcome: "error", message: error instanceof Error ? error.message : String(error) });
     }

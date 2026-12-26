@@ -7,8 +7,8 @@ describe("dialogue metadata authoring", () => {
     const source = await readFile(new URL("./app.tsx", import.meta.url), "utf8");
 
     expect(source).toContain("Menu label");
-    expect(source).toContain("Translation verification");
-    expect(source).toContain("Voice status");
+    expect(source).toContain("A native speaker has checked this text");
+    expect(source).toContain('status("Voice", "setVoiceStatus"');
     expect(source).toContain('mutate("setVoiceStatus"');
     expect(source).toMatch(/mutate\("setNodeText", \{[\s\S]*?menuText:[\s\S]*?verificationStatus:/);
   });

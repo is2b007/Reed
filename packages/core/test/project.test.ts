@@ -150,7 +150,10 @@ describe("ReedProject", () => {
     await project.linkNodes({ originNodeId: start.id, destinationNodeId: line.id });
 
     const report = validateProject(project);
-    expect(report.issues).toContainEqual(expect.objectContaining({ code: "MISSING_TRANSLATION", lineId: line.lineId, language: "el" }));
+    expect(report.issues).toContainEqual(expect.objectContaining({ code: "MISSING_TRANSLATION", severity: "warning", lineId: line.lineId, language: "el" }));
+    await project.setNodeText({ lineId: line.lineId, language: "en", text: "" });
+    expect(validateProject(project).issues).toContainEqual(expect.objectContaining({ code: "MISSING_TRANSLATION", severity: "error", lineId: line.lineId, language: "en" }));
+    await project.setNodeText({ lineId: line.lineId, language: "en", text: "A searchable lantern" });
     expect(report.issues.some((issue) => issue.code === "UNREACHABLE_NODE")).toBe(false);
     expect(project.find("lantern")).toContainEqual(expect.objectContaining({ lineId: line.lineId, language: "en" }));
   });

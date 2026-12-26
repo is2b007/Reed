@@ -6,11 +6,11 @@ describe("complete line metadata authoring", () => {
   it("exposes every production field already supported by updateNode", async () => {
     const source = await readFile(new URL("./app.tsx", import.meta.url), "utf8");
 
-    expect(source).toContain("Listener");
-    expect(source).toContain("Subtitle mode");
-    expect(source).toContain("Deliberate endpoint");
-    expect(source).toContain("Authored context path");
-    expect(source).toContain("Pronunciation guide");
+    expect(source).toContain('character("Listener", "listenerCharacterId"');
+    expect(source).toContain("<label>Subtitle<select");
+    expect(source).toContain("The conversation may end here");
+    expect(source).toContain("Lines the actor reads first");
+    expect(source).toContain('label="Pronunciation"');
     expect(source).toMatch(/updateNode[\s\S]*?listenerCharacterId/);
     expect(source).toMatch(/updateNode[\s\S]*?subtitleOverride/);
     expect(source).toMatch(/updateNode[\s\S]*?isTerminal/);

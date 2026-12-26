@@ -1,6 +1,7 @@
 package com.reed.editor
 
 import android.app.Application
+import android.graphics.Bitmap
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,10 @@ import com.reed.core.NodeKind
 import com.reed.core.ProjectOverview
 import com.reed.core.ProjectRecord
 import com.reed.core.ProjectSummary
+import com.reed.core.InkStroke
+import com.reed.core.StoryboardDrawing
+import com.reed.core.StoryboardItemRecord
+import com.reed.core.StoryboardPictureSlot
 import com.reed.core.TextStatus
 import com.reed.git.GitIdentity
 import com.reed.git.RepositoryStatus
@@ -34,12 +39,21 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-enum class Workspace { GRAPH, CHARACTERS, VARIABLES, TRANSLATION, GIT, AGENT, SETTINGS }
+enum class Workspace { GRAPH, STORYBOARD, CHARACTERS, VARIABLES, TRANSLATION, GIT, AGENT, SETTINGS }
 
 data class RepositoryConnection(
     val directory: File,
     val url: String,
     val identity: GitIdentity,
+)
+
+/** One open sheet: the shot it belongs to, what is on it, and the shot's picture to draw on. */
+data class DrawingSession(
+    val item: StoryboardItemRecord,
+    val drawing: StoryboardDrawing,
+    val frame: Bitmap?,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
 )
 
 data class ReedUiState(
@@ -65,6 +79,10 @@ data class ReedUiState(
     val autoSyncEnabled: Boolean = true,
     val autoSyncMinutes: Int = DEFAULT_AUTO_SYNC_MINUTES,
     val autoSyncMessage: String? = null,
+    val drawing: DrawingSession? = null,
+    /** Pictures of the drawings made on this device, by storyboard item. */
+    val drawings: Map<String, File> = emptyMap(),
+    val unsentDrawings: Int = 0,
 ) {
     val selectedNode: DialogueNodeRecord?
         get() = graph?.nodes?.firstOrNull { it.id == selectedNodeId }
@@ -89,6 +107,9 @@ class ReedViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<ReedUiState> = mutableState.asStateFlow()
     private val gitLock = Mutex()
     private var autoSyncJob: Job? = null
+    private var ink = InkHistory(emptyList())
+    private var drawingSave: Job? = null
+    private val drawingLock = Mutex()
 
     init {
         mutableState.update {
@@ -143,6 +164,8 @@ class ReedViewModel(application: Application) : AndroidViewModel(application) {
                         repositoryStatus = repositoryStatus,
                         repositoryTokenConfigured = repositoryTokenConfigured,
                         workspace = Workspace.GRAPH,
+                        drawings = app.drawings.pictures(projectId),
+                        unsentDrawings = app.drawings.unsent(projectId).size,
                         notice = null,
                         error = null,
                     )
@@ -455,6 +478,7 @@ class ReedViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Called when Reed leaves the screen: commit locally so nothing waits on the network. */
     fun onAppBackgrounded() {
+        state.value.drawing?.let(::saveDrawing)
         if (state.value.autoSyncEnabled) autoSyncNow(push = false)
     }
 
@@ -472,6 +496,7 @@ class ReedViewModel(application: Application) : AndroidViewModel(application) {
                     var status = git.checkpoint(repository.directory, project.id, autoSyncCheckpointName(Instant.now()), repository.identity)
                     val committed = status.head != committedBefore
                     val token = app.tokens.load(repository.url)
+                    if (push && token != null) runCatching { sendUnsentDrawings(project.id, repository, token) }
                     val result = when {
                         !push -> if (committed) "Autosaved a local checkpoint" else "Local history is up to date"
                         token == null -> if (committed) "Autosaved locally. Save an access token to push automatically" else "Local history is up to date"
@@ -518,6 +543,126 @@ class ReedViewModel(application: Application) : AndroidViewModel(application) {
             val status = gitLock.withLock { git.checkpoint(repository.directory, project.id, message, repository.identity) }
             mutableState.update { it.copy(repositoryStatus = status, notice = "Checkpoint created", saved = true) }
         }
+    }
+
+    /** The picture a shot shows on the computer: the one chosen there, or whichever of the two exists here. */
+    fun storyboardPicture(item: StoryboardItemRecord): File? {
+        val paths = listOf(item.picturePath, item.drawingPath)
+        return (if (item.shownPicture == StoryboardPictureSlot.DRAWING) paths.reversed() else paths).firstNotNullOfOrNull(::projectPicture)
+    }
+
+    private fun projectPicture(path: String?): File? {
+        val root = state.value.repository?.directory?.canonicalFile ?: return null
+        val file = path?.let { File(root, it).canonicalFile } ?: return null
+        return file.takeIf { it.path.startsWith(File(root, "storyboard").path + File.separator) && it.isFile }
+    }
+
+    fun openDrawing(item: StoryboardItemRecord) {
+        val project = state.value.activeProject ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val frame = (projectPicture(item.picturePath) ?: projectPicture(item.drawingPath))?.let { decodePicture(it, INK_EXPORT_WIDTH) }
+                val drawing = drawingLock.withLock { app.drawings.load(project.id, item.id) }?.copy(label = item.label)
+                    ?: StoryboardDrawing(
+                        itemId = item.id,
+                        label = item.label,
+                        aspect = frame?.let { it.width.toFloat() / it.height } ?: (4f / 3f),
+                        frameUnderneath = frame != null,
+                    )
+                withContext(Dispatchers.Main) {
+                    ink = InkHistory(drawing.strokes)
+                    mutableState.update { it.copy(drawing = DrawingSession(item, drawing, frame)) }
+                }
+            }.onFailure(::reportError)
+        }
+    }
+
+    fun changeDrawing(strokes: List<InkStroke>) {
+        ink.change(strokes)
+        showInk()
+    }
+
+    fun undoDrawing() {
+        ink.undo()
+        showInk()
+    }
+
+    fun redoDrawing() {
+        ink.redo()
+        showInk()
+    }
+
+    fun clearDrawing() = changeDrawing(emptyList())
+
+    fun toggleDrawingFrame() {
+        mutableState.update { current ->
+            current.copy(drawing = current.drawing?.let { it.copy(drawing = it.drawing.copy(frameUnderneath = !it.drawing.frameUnderneath)) })
+        }
+        saveDrawingSoon()
+    }
+
+    fun closeDrawing() {
+        val session = state.value.drawing ?: return
+        mutableState.update { it.copy(drawing = null) }
+        saveDrawing(session)
+    }
+
+    private fun showInk() {
+        mutableState.update { current ->
+            current.copy(
+                drawing = current.drawing?.let {
+                    it.copy(drawing = it.drawing.copy(strokes = ink.strokes), canUndo = ink.canUndo, canRedo = ink.canRedo)
+                }
+            )
+        }
+        saveDrawingSoon()
+    }
+
+    private fun saveDrawingSoon() {
+        drawingSave?.cancel()
+        drawingSave = viewModelScope.launch {
+            delay(1_000)
+            state.value.drawing?.let(::saveDrawing)
+        }
+    }
+
+    private fun saveDrawing(session: DrawingSession) {
+        val project = state.value.activeProject ?: return
+        drawingSave?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                drawingLock.withLock {
+                    val current = app.drawings.load(project.id, session.item.id)
+                    if (current == session.drawing || (current == null && session.drawing.strokes.isEmpty())) return@withLock
+                    val png = if (session.drawing.strokes.isEmpty()) ByteArray(0) else renderDrawing(session.drawing, session.frame)
+                    app.drawings.save(project.id, session.drawing, png)
+                }
+                refreshDrawings(project.id)
+            }.onFailure(::reportError)
+        }
+    }
+
+    private fun refreshDrawings(projectId: String) {
+        val pictures = app.drawings.pictures(projectId)
+        val unsent = app.drawings.unsent(projectId).size
+        mutableState.update { if (it.activeProject?.id == projectId) it.copy(drawings = pictures, unsentDrawings = unsent) else it }
+    }
+
+    fun sendDrawings() {
+        val project = state.value.activeProject ?: return
+        repositoryAction("Sending drawings") { repository, token ->
+            val sent = sendUnsentDrawings(project.id, repository, token)
+            mutableState.update { it.copy(notice = if (sent == 1) "1 drawing sent" else "$sent drawings sent") }
+        }
+    }
+
+    private suspend fun sendUnsentDrawings(projectId: String, repository: RepositoryConnection, token: String?): Int {
+        val unsent = app.drawings.unsent(projectId)
+        if (unsent.isEmpty()) return 0
+        git.sendDrawings(repository.directory, token, unsent, repository.identity)
+        app.drawings.markSent(projectId, unsent)
+        refreshDrawings(projectId)
+        return unsent.size
     }
 
     fun fetch() = repositoryAction("Fetching") { repository, token ->
@@ -597,6 +742,7 @@ class ReedViewModel(application: Application) : AndroidViewModel(application) {
                 selectedNodeIds = initialNodeId?.let(::setOf).orEmpty(),
                 selectedLanguage = overview.project.defaultLanguage, repository = connection, repositoryStatus = status,
                 repositoryTokenConfigured = repositoryTokenConfigured,
+                drawings = app.drawings.pictures(projectId), unsentDrawings = app.drawings.unsent(projectId).size,
                 saved = true, busyLabel = null, notice = notice, error = null
             )
         }

@@ -29,11 +29,26 @@ Run the workspace source command with `CI=true pnpm reed`, or run the built `pac
 
 Mutation commands accept `--expected-version` where relevant. Final content requires `--force`; agent-sourced calls still cannot set Edited/Final or rewrite Final text.
 
+## Storyboards
+
+| Command | Purpose |
+|---|---|
+| `list-storyboard` | List shots and play blocks in order, for one scene or the whole project. |
+| `add-shot <scene-id>` | Add a shot or a play block. |
+| `update-shot <item-id>` | Change description, camera, lens, seconds, sound, lines, and the other fields. |
+| `move-shot <item-id>` | Move an item, also into another part. |
+| `update-storyboard-part <scene-id> <part>` | Rename a part or move it in front of another. |
+| `delete-shot <item-id> --confirm <label>` | Delete after exact confirmation. |
+| `set-shot-picture <item-id> <file>` | Copy a PNG or JPEG into the project as the item's picture or drawing. |
+| `import-storyboard <scene-id> [file]` | Add a whole list from stdin/file JSON, all or nothing. |
+| `export-storyboard` | Cut list as JSON: order, lengths, lenses, Line IDs, and voice file names. |
+| `export-storyboard-sheets` | PDF with every picture beside an empty frame for drawing by hand. |
+
 ## Registries, reads, and review
 
 `upsert-character`, `declare-variable`, `list-scenes`, `list-characters`, `list-variables`, `list-partitions`, `list-conversations`, `get-conversation`, `changes`, `find`, `validate`, `schema`, `review-diff`, and `approve-review` expose the shared core without raw SQL.
 
-`validate` is the CI gate: it exits nonzero when errors block export. `find` supports local full-text search and status, character, tag, language, and missing-language filters.
+`validate` is the CI gate: it exits nonzero when errors block export. Missing text is an error in the default language and a warning in every other one. `find` supports local full-text search and status, character, tag, language, and missing-language filters.
 
 ## Safety and exports
 
@@ -49,6 +64,11 @@ Mutation commands accept `--expected-version` where relevant. Final content requ
 | `git-set-remote <url>` | Store an origin URL locally; `--remove` removes it. This command never connects. |
 | `export-project` | Deterministic Reed JSON. |
 | `export-pixelcrushers` | Single or partitioned Unity JSON plus audio manifest. |
+| `write-line <text>` | Write a line under a shot (`--shot`) or at the end of a conversation (`--conversation`). Reed links it in after the line before it. |
+| `add-voice <line-id> <file>` | Copy a WAV into `voices/<language>/<Line ID>.wav`. `--breaks 2.4` marks where a long subtitle changes to its next piece. A newer take replaces the old one. |
+| `add-voices <folder>` | Add every WAV named after a Line ID, with the folder's `subtitle-breaks.json` when there is one. |
+| `list-voices` | Voices in the project with their lengths. |
+| `copy-voices <directory>` | Put the voices where the game reads them. Lists lines that have none yet. |
 | `export-voice` | Studio master PDF, one PDF per actor, session XLSX, and CSV. Filter with `--language`, `--character`, `--status`, and `--line-status`. |
 | `voice-budget` | Per-character lines, words, and estimated minutes. |
 | `export-screenplay` | Golden-path Markdown in one or two languages. |

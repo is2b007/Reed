@@ -22,6 +22,25 @@ function controller(overrides: { enabled?: boolean; canPush?: boolean; root?: st
   return { value, sync, exportProject, persist };
 }
 
+it("takes in tablet drawings before the checkpoint, and only while it may go online", async () => {
+  const order: string[] = [];
+  const build = (canPush: boolean, takeInDrawings: () => Promise<number>) => {
+    const value = new AutoSyncController({
+      settings: { enabled: true, intervalMinutes: 5 }, projectRoot: () => "/story", canPush: () => canPush,
+      exportProject: async () => { order.push("export"); }, takeInDrawings, serialize: (work) => work(), publish: () => undefined, persist: async () => undefined,
+      sync: async () => ({ outcome: "pushed", committed: true, pushed: true, message: "Autosaved and pushed.", status: {} }) as never,
+    });
+    controllers.push(value);
+    return value;
+  };
+  const drawings = async () => { order.push("drawings"); return 2; };
+  expect((await build(true, drawings).run()).message).toBe("2 new drawings from the tablet. Autosaved and pushed.");
+  expect(order).toEqual(["drawings", "export"]);
+  await build(false, drawings).run();
+  expect(order).toEqual(["drawings", "export", "export"]);
+  expect(await build(true, () => Promise.reject(new Error("offline"))).run()).toMatchObject({ lastOutcome: "pushed", message: "Autosaved and pushed." });
+});
+
 describe("Git autosave", () => {
   it("defaults on every 5 minutes and rejects unknown intervals", () => {
     expect(parseAutoSyncSettings(undefined)).toEqual({ enabled: true, intervalMinutes: 5 });
