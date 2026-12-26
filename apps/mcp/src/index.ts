@@ -8,6 +8,7 @@ import { z } from "zod";
 import {
   AddNodeInputSchema,
   AddStoryboardItemInputSchema,
+  AddVoiceInputSchema,
   CreateConversationInputSchema,
   CreateSceneInputSchema,
   DeclareVariableInputSchema,
@@ -28,17 +29,21 @@ import {
   UpdateStoryboardItemInputSchema,
   UpdateStoryboardPartInputSchema,
   UpsertCharacterInputSchema,
+  WriteLineInputSchema,
 } from "@reed/schema";
 import {
   ReedError,
   ReedProject,
+  addVoice,
   exportGameData,
   exportPixelCrushers,
   exportStoryboard,
   exportVoicePackage,
   getSchemaDescriptor,
+  listVoices,
   storyboardPace,
   validateProject,
+  writeLine,
 } from "@reed/core";
 
 function projectArgument(): string {
@@ -117,6 +122,8 @@ register("set_line_status", "Set an agent-authored line up to Polished. Edited a
 register("upsert_character", "Create or update a cast entry with a persistent actor ID.", UpsertCharacterInputSchema, (args) => project.upsertCharacter({ ...args, source: "agent" }));
 register("declare_variable", "Create or update a typed condition variable with a persistent numeric ID.", DeclareVariableInputSchema, (args) => project.declareVariable({ ...args, source: "agent" }));
 register("import_conversation_json", "Bulk-create and deterministically auto-layout a complete conversation graph.", ImportConversationInputSchema, (args) => project.importConversation({ ...args, source: "agent" }));
+register("list_voices", "List the recorded voices in the project: Line ID, language heard, length in seconds, and subtitle breaks.", z.object({}), () => listVoices(project.paths));
+register("add_voice", "Copy a local WAV into the project as the voice of a line. A newer take replaces the old one; final voices are refused.", AddVoiceInputSchema, (args) => addVoice(project, { ...args, source: "agent" }));
 register("get_storyboard", "Read one scene's storyboard in order, with its pace: seconds watched, seconds played, and the longest run of shots without play.", z.object({ sceneId: z.string().uuid() }), ({ sceneId }) => {
   const items = project.listStoryboard(sceneId);
   return { pace: storyboardPace(items), items };
@@ -126,6 +133,7 @@ register("update_storyboard_item", "Update what a shot or play block shows, its 
 register("move_storyboard_item", "Move a shot or play block before another one, or to the end of a part.", MoveStoryboardItemInputSchema, (args) => project.moveStoryboardItem({ ...args, source: "agent" }));
 register("update_storyboard_part", "Rename a part of a scene's storyboard or move it as a whole.", UpdateStoryboardPartInputSchema, (args) => project.updateStoryboardPart({ ...args, source: "agent" }));
 register("delete_storyboard_item", "Delete a shot or play block only when confirmation exactly matches its label.", DeleteStoryboardItemInputSchema, (args) => project.deleteStoryboardItem({ ...args, source: "agent" }));
+register("write_line", "Write a line under a shot or play block, or at the end of a conversation. Reed links it in after the line before it, so prefer this over add_node for linear dialogue.", WriteLineInputSchema, (args) => writeLine(project, { ...args, source: "agent" }));
 register("set_storyboard_picture", "Copy a local PNG or JPEG into the project as a shot's picture or drawing. Null clears the slot.", SetStoryboardPictureInputSchema, (args) => project.setStoryboardPicture({ ...args, source: "agent" }));
 register("import_storyboard_json", "Add a whole list of shots and play blocks to a scene, all or nothing.", ImportStoryboardInputSchema, (args) => project.importStoryboard({ ...args, source: "agent" }));
 register("export_storyboard", "Export ordered cuts, lengths, and Line IDs as JSON for a game engine.", z.object({

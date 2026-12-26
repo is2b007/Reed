@@ -27,6 +27,10 @@ import {
   mergeProjectGitHubPullRequest,
   pushProjectGitHub,
   readStoryboardPicture,
+  readVoice,
+  addVoice,
+  listVoices,
+  writeLine,
   takeInStoryboardDrawings,
   reviewProjectGitHubPullRequest,
   setProjectGitRemote,
@@ -53,9 +57,8 @@ let githubConnection: ReturnType<typeof connectProjectGitHub> | null = null;
 const githubDeviceUrl = "https://github.com/login/device";
 
 const workspaceMenuItems: Array<{ id: WorkspaceId; label: string; accelerator?: string }> = [
-  { id: "graph", label: "Graph", accelerator: "CommandOrControl+1" },
-  { id: "beats", label: "Beats", accelerator: "CommandOrControl+2" },
-  { id: "storyboard", label: "Storyboard" },
+  { id: "storyboard", label: "Scene", accelerator: "CommandOrControl+1" },
+  { id: "graph", label: "Graph", accelerator: "CommandOrControl+2" },
   { id: "playtest", label: "Playtest", accelerator: "CommandOrControl+3" },
   { id: "translation", label: "Translation", accelerator: "CommandOrControl+4" },
   { id: "characters", label: "Characters", accelerator: "CommandOrControl+5" },
@@ -369,13 +372,14 @@ async function connectGitHubFromEditor() {
   finally { githubConnection = null; }
 }
 
-function bootstrap(project: ReedProject): EditorBootstrap {
+async function bootstrap(project: ReedProject): Promise<EditorBootstrap> {
   const changes = project.getChanges();
   return {
     root: project.paths.root,
     snapshot: createProjectSnapshot(project),
     validation: validateProject(project),
     lastChangeSequence: changes.at(-1)?.sequence ?? 0,
+    voices: await listVoices(project.paths),
   };
 }
 
@@ -439,6 +443,12 @@ function registerIpc(): void {
     const picture = await readStoryboardPicture(requireProject().paths, String(relativePath));
     return `data:${picture.mime};base64,${picture.bytes.toString("base64")}`;
   });
+  ipcMain.handle("reed:voice", async (_event, lineId: string, language: string) => `data:audio/wav;base64,${(await readVoice(requireProject().paths, lineId, language)).toString("base64")}`);
+  ipcMain.handle("reed:choose-voice", async () => {
+    const options = { title: "Choose a recording", properties: ["openFile"] as Array<"openFile">, filters: [{ name: "WAV files", extensions: ["wav"] }] };
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  });
   ipcMain.handle("reed:choose-storyboard-picture", async () => {
     const options = { title: "Choose a picture", properties: ["openFile"] as Array<"openFile">, filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg"] }] };
     const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
@@ -455,6 +465,7 @@ function registerIpc(): void {
       unlinkNodes: (value) => project.unlinkNodes(value), updateNode: (value) => project.updateNode(value),
       deleteNode: (value) => project.deleteNode(value), setNodeText: (value) => project.setNodeText(value),
       setLineStatus: (value) => project.setLineStatus(value), setVoiceStatus: (value) => project.setVoiceStatus(value),
+      addVoice: (value) => addVoice(project, value), writeLine: (value) => writeLine(project, value),
       addStoryboardItem: (value) => project.addStoryboardItem(value), updateStoryboardItem: (value) => project.updateStoryboardItem(value),
       moveStoryboardItem: (value) => project.moveStoryboardItem(value), updateStoryboardPart: (value) => project.updateStoryboardPart(value),
       deleteStoryboardItem: (value) => project.deleteStoryboardItem(value), setStoryboardPicture: (value) => project.setStoryboardPicture(value),

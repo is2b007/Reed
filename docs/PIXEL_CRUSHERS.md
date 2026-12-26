@@ -8,6 +8,8 @@ Each export contains actors, declared variables, conversations, entries, START e
 
 When the project has storyboards, `reed-storyboard.json` is written beside the database. It lists every shot and play block in order with its length, lens, Line IDs, and voice file names, for tools that build cutscenes in the engine. The Dialogue System does not read it.
 
+Voices live in the project as `voices/<language>/<Line ID>.wav`, the same name the `VoiceOverFile` field carries. `reed copy-voices <directory>` copies them into the game, together with `subtitle-breaks.json`: for lines whose text holds a `|`, the seconds at which the subtitle changes.
+
 Partition Base ID ranges are persisted. Validation blocks overlapping ranges before output, so multiple databases can be loaded or merged without regenerating IDs.
 
 ## Import into Unity

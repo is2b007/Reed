@@ -140,6 +140,17 @@ export const AddNodeInputSchema = z.object({
   source: MutationSourceSchema.default("human"),
 });
 
+/** A line written where it is seen or heard: under a shot or play block, or at the end of a conversation. */
+export const WriteLineInputSchema = z.object({
+  itemId: IdSchema.optional(),
+  conversationId: IdSchema.optional(),
+  text: z.string().trim().min(1).max(20_000),
+  /** The language the text is written in; the project's default language when left out. */
+  language: LanguageCodeSchema.optional(),
+  speakerCharacterId: IdSchema.nullable().optional(),
+  source: MutationSourceSchema.default("human"),
+});
+
 export const LinkNodesInputSchema = z.object({
   originNodeId: IdSchema,
   destinationNodeId: IdSchema,
@@ -174,6 +185,17 @@ export const SetVoiceStatusInputSchema = z.object({
   expectedVersion: z.number().int().positive().optional(),
   source: MutationSourceSchema.default("human"),
   force: z.boolean().default(false),
+});
+
+export const AddVoiceInputSchema = z.object({
+  lineId: LineIdSchema,
+  filePath: z.string().min(1).max(2_000),
+  /** The language that is heard; the line's spoken language when left out. */
+  language: LanguageCodeSchema.optional(),
+  status: VoiceStatusSchema.exclude(["none", "final"]).default("placeholder"),
+  /** Seconds into the file at which a long subtitle changes to its next piece. */
+  breaks: z.array(z.number().nonnegative().max(3_600)).max(20).default([]),
+  source: MutationSourceSchema.default("human"),
 });
 
 export const UpsertCharacterInputSchema = z.object({
@@ -384,6 +406,8 @@ export type LinkNodesInput = z.infer<typeof LinkNodesInputSchema>;
 export type SetNodeTextInput = z.infer<typeof SetNodeTextInputSchema>;
 export type SetLineStatusInput = z.infer<typeof SetLineStatusInputSchema>;
 export type SetVoiceStatusInput = z.infer<typeof SetVoiceStatusInputSchema>;
+export type WriteLineInput = z.input<typeof WriteLineInputSchema>;
+export type AddVoiceInput = z.input<typeof AddVoiceInputSchema>;
 export type UpsertCharacterInput = z.infer<typeof UpsertCharacterInputSchema>;
 export type DeclareVariableInput = z.infer<typeof DeclareVariableInputSchema>;
 export type CreatePartitionInput = z.infer<typeof CreatePartitionInputSchema>;

@@ -37,7 +37,7 @@ Text: `placeholder → draft → polished → edited → final`, plus `rework`.
 
 Voice: `none → placeholder → recorded → processed → final`, plus `rework`.
 
-Agents may author only through Polished. Edited and Final are human states. Final text and links require explicit force to reopen. Editing text at Recorded or later sets voice to Rework; changing Final dialogue sets line status to Rework.
+Agents may author only through Polished. Edited and Final are human states. Final text and links require explicit force to reopen. Editing text at Recorded or later sets voice to Rework, and so does editing the spoken language of a line with a placeholder voice; changing Final dialogue sets line status to Rework.
 
 ## Concurrency and history
 

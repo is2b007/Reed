@@ -6,7 +6,10 @@ import { Argument, Command, Option } from "commander";
 import {
   ReedError,
   ReedProject,
+  addVoice,
+  addVoices,
   checkpointProjectGit,
+  copyVoices,
   createProjectGitBranch,
   createProjectPullRequestHandoff,
   exportGameData,
@@ -19,10 +22,12 @@ import {
   getVoiceBudget,
   getSchemaDescriptor,
   initializeProjectGit,
+  listVoices,
   inspectProjectGit,
   setProjectGitRemote,
   storyboardPace,
   validateProject,
+  writeLine,
   GAME_EXPORT_FORMATS,
   type GameExportFormat,
   type MutationSource,
@@ -417,6 +422,15 @@ program.command("delete-shot").description("delete a shot or play block after ex
     print(await useProject(command, (project) => project.deleteStoryboardItem({ id, confirmation: options.confirm, expectedVersion: options.expectedVersion, source: globals(command).source })), command);
   });
 
+program.command("write-line").description("write a line under a shot or play block, or at the end of a conversation; it is linked into its conversation").argument("<text>")
+  .option("--shot <id>", "storyboard item that shows or holds the line")
+  .option("--conversation <id>", "conversation to write in; needed for a talk that no shot shows")
+  .option("--speaker <character-id>")
+  .option("--language <code>", "language of the text; the default language when left out")
+  .action(async (text: string, options: { shot?: string; conversation?: string; speaker?: string; language?: string }, command: Command) => {
+    print(await useProject(command, (project) => writeLine(project, { itemId: options.shot, conversationId: options.conversation, text, speakerCharacterId: options.speaker, language: options.language, source: globals(command).source })), command);
+  });
+
 program.command("set-shot-picture").description("copy a PNG or JPEG into the project as a shot's picture or drawing").argument("<id>").argument("[file]")
   .addOption(new Option("--slot <slot>").choices(["picture", "drawing"]).default("picture"))
   .option("--clear", "take the image off the shot; the file stays in the project", false)
@@ -571,6 +585,27 @@ program.command("export-voice")
       language: options.language, characterIds: options.character?.split(","), voiceStatuses: options.status?.split(","), lineStatuses: options.lineStatus?.split(","), outputDirectory: options.output,
     })), command);
   });
+
+program.command("add-voice").description("copy a WAV into the project as the voice of one line").argument("<line-id>").argument("<file>")
+  .option("--language <code>", "the language that is heard; the line's spoken language when left out")
+  .addOption(new Option("--status <status>").choices(["placeholder", "recorded", "processed", "rework"]).default("placeholder"))
+  .option("--breaks <seconds>", "comma-separated seconds at which a long subtitle changes to its next piece")
+  .action(async (lineId: string, file: string, options: { language?: string; status: "placeholder" | "recorded" | "processed" | "rework"; breaks?: string }, command: Command) => {
+    print(await useProject(command, (project) => addVoice(project, { lineId, filePath: file, language: options.language, status: options.status, breaks: options.breaks?.split(",").map(Number), source: globals(command).source })), command);
+  });
+
+program.command("add-voices").description("add every WAV in a folder that is named after a Line ID, with its subtitle-breaks.json when there is one").argument("<folder>")
+  .option("--language <code>", "the language that is heard; each line's spoken language when left out")
+  .addOption(new Option("--status <status>").choices(["placeholder", "recorded", "processed", "rework"]).default("placeholder"))
+  .action(async (folder: string, options: { language?: string; status: "placeholder" | "recorded" | "processed" | "rework" }, command: Command) => {
+    print(await useProject(command, (project) => addVoices(project, folder, { ...options, source: globals(command).source })), command);
+  });
+
+program.command("list-voices").description("list the voices in the project with their lengths")
+  .action(async (_options: unknown, command: Command) => print(await useProject(command, (project) => listVoices(project.paths)), command));
+
+program.command("copy-voices").description("put the voices where the game reads them, as <directory>/<language>/<Line ID>.wav").argument("<directory>")
+  .action(async (directory: string, _options: unknown, command: Command) => print(await useProject(command, (project) => copyVoices(project, directory)), command));
 
 program.command("voice-budget").description("show per-character line, word, and studio-minute estimates").option("--language <code>")
   .action(async (options: { language?: string }, command: Command) => print(await useProject(command, (project) => getVoiceBudget(project, options.language)), command));

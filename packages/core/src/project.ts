@@ -817,7 +817,8 @@ export class ReedProject {
     const timestamp = now();
     const menuText = input.menuText === undefined ? (existing?.menu_text ?? null) : input.menuText;
     const verification = input.verificationStatus ?? existing?.verification_status ?? "unverified";
-    const voiceNeedsRework = ["recorded", "processed", "final"].includes(String(node.voice_status)) && String(existing?.dialogue_text ?? "") !== input.text;
+    const voiceNeedsRework = String(existing?.dialogue_text ?? "") !== input.text && (["recorded", "processed", "final"].includes(String(node.voice_status))
+      || node.voice_status === "placeholder" && input.language === node.spoken_language);
     const lineNeedsRework = node.line_status === "final" && String(existing?.dialogue_text ?? "") !== input.text;
     const result = this.db.transaction(() => {
       this.db.prepare(`INSERT INTO node_texts

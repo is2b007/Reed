@@ -64,6 +64,11 @@ Mutation commands accept `--expected-version` where relevant. Final content requ
 | `git-set-remote <url>` | Store an origin URL locally; `--remove` removes it. This command never connects. |
 | `export-project` | Deterministic Reed JSON. |
 | `export-pixelcrushers` | Single or partitioned Unity JSON plus audio manifest. |
+| `write-line <text>` | Write a line under a shot (`--shot`) or at the end of a conversation (`--conversation`). Reed links it in after the line before it. |
+| `add-voice <line-id> <file>` | Copy a WAV into `voices/<language>/<Line ID>.wav`. `--breaks 2.4` marks where a long subtitle changes to its next piece. A newer take replaces the old one. |
+| `add-voices <folder>` | Add every WAV named after a Line ID, with the folder's `subtitle-breaks.json` when there is one. |
+| `list-voices` | Voices in the project with their lengths. |
+| `copy-voices <directory>` | Put the voices where the game reads them. Lists lines that have none yet. |
 | `export-voice` | Studio master PDF, one PDF per actor, session XLSX, and CSV. Filter with `--language`, `--character`, `--status`, and `--line-status`. |
 | `voice-budget` | Per-character lines, words, and estimated minutes. |
 | `export-screenplay` | Golden-path Markdown in one or two languages. |

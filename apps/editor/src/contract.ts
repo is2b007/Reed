@@ -10,11 +10,12 @@ import type {
   ProjectSnapshot,
   SearchResult,
   StoryboardDrawingsResult,
+  VoiceRecord,
   ValidationReport,
 } from "@reed/core";
 import type { RecentProject } from "./recent-projects.js";
 
-export type WorkspaceId = "graph" | "beats" | "storyboard" | "playtest" | "translation" | "characters" | "variables" | "validation" | "review" | "production" | "history" | "read";
+export type WorkspaceId = "storyboard" | "graph" | "playtest" | "translation" | "characters" | "variables" | "validation" | "review" | "production" | "history" | "read";
 export type ExportKind =
   | "project" | "pixel-single" | "pixel-partitioned" | "voice" | "screenplay"
   | "game-json" | "game-csv" | "unity-localization" | "godot"
@@ -62,12 +63,14 @@ export interface EditorBootstrap {
   snapshot: ProjectSnapshot;
   validation: ValidationReport;
   lastChangeSequence: number;
+  /** Recordings in the voices folder, linked to lines by their file name. */
+  voices: VoiceRecord[];
 }
 
 export type MutationName =
   | "updateProject" | "createLevel" | "createScene" | "updateScene" | "createConversation" | "updateConversation" | "createPartition"
   | "addNode" | "linkNodes" | "unlinkNodes" | "updateNode" | "deleteNode"
-  | "setNodeText" | "setLineStatus" | "setVoiceStatus"
+  | "setNodeText" | "setLineStatus" | "setVoiceStatus" | "addVoice" | "writeLine"
   | "addStoryboardItem" | "updateStoryboardItem" | "moveStoryboardItem" | "updateStoryboardPart" | "deleteStoryboardItem" | "setStoryboardPicture"
   | "upsertCharacter" | "declareVariable" | "approveReview" | "createBackup";
 
@@ -89,6 +92,9 @@ export interface ReedDesktopApi {
   /** A picture stored in the project's storyboard folder, as a data URL. */
   getStoryboardPicture(relativePath: string): Promise<string>;
   chooseStoryboardPicture(): Promise<string | null>;
+  /** A line's recording as a data URL. */
+  getVoice(lineId: string, language: string): Promise<string>;
+  chooseVoice(): Promise<string | null>;
   /** Fetches pen drawings that Reed on a tablet sent, and puts them beside their shots. */
   takeInStoryboardDrawings(): Promise<StoryboardDrawingsResult>;
   /** Where a file dropped onto the window lives on disk; empty for anything that is not a file. */
