@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { DialogueNodeRecord, StoryboardItemRecord, VoiceRecord } from "@reed/core";
 import { formatStoryboardSeconds } from "@reed/schema";
-import { picturePath, shownSlot } from "./storyboard-logic.js";
+import { picturePath, shownSlot, subtitlePieces } from "./storyboard-logic.js";
 
 /** A line as the storyboard shows it: its words in the language on screen, and what is heard. */
 export interface ScriptLine { node: DialogueNodeRecord; speaker: string; text: string; spokenText: string; conversation: string; voice: VoiceRecord | null; }
@@ -71,9 +71,21 @@ export function DraftField({ label, value, rows, type = "text", quiet = false, p
     const timer = window.setTimeout(() => commit(draft), 900);
     return () => window.clearTimeout(timer);
   }, [commit, draft]);
+  const latest = useRef(draft);
+  latest.current = draft;
+  useEffect(() => () => commit(latest.current), [commit]);
   const shared = { value: draft, placeholder, className: quiet ? "storyboard-quiet" : undefined, "aria-label": quiet ? label : undefined, title: quiet ? label : undefined, onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(event.target.value), onBlur: () => commit(draft) };
   const field = rows ? <textarea rows={rows} {...shared} /> : <input type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} {...shared} />;
   return quiet ? field : <label>{label}{field}</label>;
+}
+
+export function languageName(code: string): string {
+  try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code; } catch { return code; }
+}
+
+/** A line's words, one row for each subtitle: a new row is where a long subtitle changes. */
+export function SubtitleField({ label, text, placeholder, onSave }: { label: string; text: string; placeholder?: string; onSave(text: string): void }) {
+  return <DraftField quiet rows={1} label={label} placeholder={placeholder} value={subtitlePieces(text).join("\n")} onSave={(value) => onSave(value.split("\n").map((piece) => piece.trim()).filter(Boolean).join(" | "))} />;
 }
 
 export function useMenu() {

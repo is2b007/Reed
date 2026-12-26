@@ -4,9 +4,9 @@ import { formatStoryboardSeconds, storyboardPace, type StoryboardPictureSlot } f
 import type { PromptRequest } from "./app.js";
 import type { MutationName } from "./contract.js";
 import { FilmPlayer, type FilmScene } from "./film.js";
-import { LooseLines, ScriptRow, SubtitleField, TalkCard, VoiceButton, sceneTalks, type ScriptActions, type Talk } from "./scene-script.js";
+import { LooseLines, ScriptRow, TalkCard, VoiceButton, sceneTalks, type ScriptActions, type Talk } from "./scene-script.js";
 import { dropPlacement, lineMatches, picturePath, plainText, shownSlot } from "./storyboard-logic.js";
-import { DraftField, Picture, cameraLabel, errorMessage, lengthLabel, shownPicture, useMenu, type ScriptLine } from "./storyboard-shared.js";
+import { DraftField, Picture, cameraLabel, errorMessage, lengthLabel, shownPicture, useMenu, type ScriptLine, SubtitleField, languageName } from "./storyboard-shared.js";
 import { useVoicePlayer } from "./voices.js";
 
 /** What the page shows: a whole scene, one part of it, or what stands beside its shots. */
@@ -106,10 +106,6 @@ function PanelPicture({ item, root, onPicture, onShow, onEnlarge }: { item: Stor
     </button>
     <div>{(["picture", "drawing"] as const).map((slot) => { const name = slot === "picture" ? "Picture" : "Drawing"; const there = picturePath(item, slot) !== null; return !shown && slot === "picture" ? null : <button type="button" key={slot} aria-pressed={shown === slot} onClick={() => { if (there) onShow(slot); else onPicture(slot, "choose"); }} {...drop(slot)}>{there ? name : `+ ${name}`}</button>; })}</div>
   </div>;
-}
-
-function languageName(code: string): string {
-  try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code; } catch { return code; }
 }
 
 function LineRow({ lineId, line, languages, open, playing, onToggle, onText, onVoice, onAddVoice, onGraph, onRemove }: { lineId: string; line: ScriptLine | undefined; languages: string[]; open: boolean; playing: boolean; onToggle(): void; onText(language: string, text: string, before: string): void; onVoice(): void; onAddVoice(source: File | "choose"): void; onGraph(): void; onRemove(): void }) {

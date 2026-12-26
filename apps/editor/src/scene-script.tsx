@@ -1,8 +1,8 @@
 import React, { useRef, useState } from "react";
 import type { CharacterRecord, ConversationGraph, StoryboardItemRecord } from "@reed/core";
 import { formatStoryboardSeconds, type StoryboardPictureSlot } from "@reed/schema";
-import { hasChoices, lineSeconds, missingSeconds, plainText, shortTitle, shownSlot, subtitlePieces, talkOrder, writtenLine } from "./storyboard-logic.js";
-import { DraftField, Picture, cameraLabel, errorMessage, lengthLabel, shownPicture, useMenu, type ScriptLine } from "./storyboard-shared.js";
+import { hasChoices, lineSeconds, missingSeconds, plainText, shortTitle, shownSlot, talkOrder, writtenLine } from "./storyboard-logic.js";
+import { DraftField, Picture, SubtitleField, cameraLabel, errorMessage, lengthLabel, shownPicture, useMenu, type ScriptLine } from "./storyboard-shared.js";
 
 /** A conversation of the scene with its lines in the order they are met. */
 export interface Talk { conversation: ConversationGraph; title: string; lines: ScriptLine[]; choices: boolean; }
@@ -34,11 +34,6 @@ export function talkPeople(talk: Talk): string {
 }
 
 function countLabel(count: number): string { return count === 0 ? "no lines yet" : `${count} ${count === 1 ? "line" : "lines"}`; }
-
-/** A line's words, one row for each subtitle: a new row is where a long subtitle changes. */
-export function SubtitleField({ label, text, placeholder, onSave }: { label: string; text: string; placeholder?: string; onSave(text: string): void }) {
-  return <DraftField quiet rows={1} label={label} placeholder={placeholder} value={subtitlePieces(text).join("\n")} onSave={(value) => onSave(value.split("\n").map((piece) => piece.trim()).filter(Boolean).join(" | "))} />;
-}
 
 export function VoiceButton({ line, playing, onPlay, onAdd }: { line: ScriptLine; playing: boolean; onPlay(): void; onAdd(source: File | "choose"): void }) {
   const old = line.node.voiceStatus === "rework";
