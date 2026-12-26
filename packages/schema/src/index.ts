@@ -231,6 +231,21 @@ export const CreatePartitionInputSchema = z.object({
   source: MutationSourceSchema.default("human"),
 });
 
+/** One word a game engine can look up: "worried", "surprised". */
+export const FaceNameSchema = z.string().trim().toLowerCase().regex(/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,39}$/u, "A face is one word, such as worried");
+
+/** Somebody's face changes here and stays until their next mark. */
+export const FaceMarkSchema = z.object({
+  characterId: IdSchema,
+  face: FaceNameSchema,
+  /** Seconds after the line or shot begins. */
+  at: z.number().nonnegative().max(36_000).default(0),
+});
+
+const FaceMarksSchema = z.array(FaceMarkSchema).max(100)
+  .refine((marks) => new Set(marks.map((mark) => `${mark.characterId} ${mark.at}`)).size === marks.length, "One person can have only one face at a time")
+  .transform((marks) => [...marks].sort((left, right) => left.at - right.at));
+
 export const UpdateNodeInputSchema = z.object({
   lineId: LineIdSchema,
   speakerCharacterId: IdSchema.nullable().optional(),
@@ -245,6 +260,7 @@ export const UpdateNodeInputSchema = z.object({
   pronunciation: z.string().max(8_000).optional(),
   contextPath: z.array(LineIdSchema).max(64).optional(),
   tags: z.array(z.string().trim().min(1).max(80)).max(100).optional(),
+  faces: FaceMarksSchema.optional(),
   isTerminal: z.boolean().optional(),
   x: z.number().finite().optional(),
   y: z.number().finite().optional(),
@@ -314,6 +330,7 @@ const StoryboardItemFields = {
   endsWhen: z.string().trim().max(2_000),
   lineIds: z.array(LineIdSchema).max(100).refine((value) => new Set(value).size === value.length, "A line can appear only once in the same shot"),
   shownPicture: StoryboardPictureSlotSchema,
+  faces: FaceMarksSchema,
 } satisfies z.ZodRawShape;
 
 export const StoryboardItemContentSchema = z.object({
@@ -411,7 +428,8 @@ export type AddVoiceInput = z.input<typeof AddVoiceInputSchema>;
 export type UpsertCharacterInput = z.infer<typeof UpsertCharacterInputSchema>;
 export type DeclareVariableInput = z.infer<typeof DeclareVariableInputSchema>;
 export type CreatePartitionInput = z.infer<typeof CreatePartitionInputSchema>;
-export type UpdateNodeInput = z.infer<typeof UpdateNodeInputSchema>;
+export type FaceMark = z.output<typeof FaceMarkSchema>;
+export type UpdateNodeInput = z.input<typeof UpdateNodeInputSchema>;
 export type UnlinkNodesInput = z.infer<typeof UnlinkNodesInputSchema>;
 export type DeleteNodeInput = z.infer<typeof DeleteNodeInputSchema>;
 export type ImportConversationInput = z.infer<typeof ImportConversationInputSchema>;

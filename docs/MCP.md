@@ -12,7 +12,7 @@ node /absolute/path/to/Reed/apps/mcp/dist/index.js --project /absolute/path/to/p
 
 ## Read tools
 
-`list_projects`, `list_scenes`, `list_conversations`, `get_conversation`, `find_lines`, `get_validation_report`, `get_schema`, `list_characters`, `list_variables`, `list_voices`, and `get_storyboard`.
+`list_projects`, `list_scenes`, `list_conversations`, `get_conversation`, `find_lines`, `get_validation_report`, `get_schema`, `list_characters`, `list_variables`, `list_voices`, `list_faces`, and `get_storyboard`.
 
 The `reed://schema` resource exposes the same schema descriptor for clients that prefer MCP resources.
 

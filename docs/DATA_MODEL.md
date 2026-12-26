@@ -31,6 +31,14 @@ Every storyboard item belongs to one scene and one named part of it. Items of th
 - Drawings made on a tablet arrive through the Git branch `reed-drawings` and fill the drawing slot. See [Android architecture](ANDROID_ARCHITECTURE.md#storyboard-drawings).
 - The export contains the `storyboard` field only when at least one item exists, so projects without storyboards still open in Reed 0.2.3 and older. Those versions refuse a project that has one.
 
+## Faces
+
+A line and a storyboard item can each hold `faces`: who changes their face, to which one, and how many seconds after the line or shot begins. The face stays until that person's next one. Lines carry the faces that go with words, so they move with the voice; shots carry those of silent moments.
+
+- A face is one lower-case word. Reed offers eleven to start with (`neutral`, `happy`, `laugh`, `sad`, `grief`, `angry`, `afraid`, `surprised`, `determined`, `worried`, `tender`); any other name works too.
+- Pictures of faces live in `storyboard/faces/<character ID>/`, one for each face, and show up wherever a face is chosen. Add them with `reed add-faces`.
+- The export contains `faces` only where a face changes, so projects without them still open in older versions. Those versions refuse a project that has them.
+
 ## Production states
 
 Text: `placeholder → draft → polished → edited → final`, plus `rework`.

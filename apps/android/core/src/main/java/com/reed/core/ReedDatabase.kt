@@ -208,6 +208,7 @@ internal class ReedDatabase(context: Context, name: String = "reed.sqlite") :
             )"""
         )
         createStoryboards(db)
+        addFaces(db)
         db.execSQL("CREATE INDEX idx_conversations_scene ON conversations(scene_id)")
         db.execSQL("CREATE INDEX idx_nodes_conversation ON nodes(conversation_id)")
         db.execSQL("CREATE INDEX idx_nodes_line ON nodes(project_id, line_id)")
@@ -219,6 +220,11 @@ internal class ReedDatabase(context: Context, name: String = "reed.sqlite") :
             error("No Android schema migration from $oldVersion to $newVersion is registered")
         }
         if (oldVersion < 2) createStoryboards(db)
+        if (oldVersion < 3) addFaces(db)
+    }
+
+    private fun addFaces(db: SQLiteDatabase) {
+        listOf("nodes", "storyboard_items").forEach { db.execSQL("ALTER TABLE $it ADD COLUMN faces_json TEXT NOT NULL DEFAULT '[]'") }
     }
 
     private fun createStoryboards(db: SQLiteDatabase) {
@@ -253,6 +259,6 @@ internal class ReedDatabase(context: Context, name: String = "reed.sqlite") :
     }
 
     companion object {
-        const val DATABASE_VERSION = 2
+        const val DATABASE_VERSION = 3
     }
 }

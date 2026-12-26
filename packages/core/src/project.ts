@@ -41,6 +41,7 @@ import {
   type DeclareVariableInput,
   type DeleteNodeInput,
   type DeleteStoryboardItemInput,
+  type FaceMark,
   type ImportConversationInput,
   type ImportStoryboardInput,
   type LinkNodesInput,
@@ -177,6 +178,11 @@ function mapNodeText(row: Row): NodeTextRecord {
   };
 }
 
+function mapFaces(row: Row): { faces?: FaceMark[] } {
+  const faces = parseJson<FaceMark[]>(row.faces_json);
+  return faces.length > 0 ? { faces } : {};
+}
+
 function mapNode(row: Row, texts: NodeTextRecord[]): DialogueNodeRecord {
   return {
     id: String(row.id), conversationId: String(row.conversation_id), lineId: String(row.line_id),
@@ -189,7 +195,7 @@ function mapNode(row: Row, texts: NodeTextRecord[]): DialogueNodeRecord {
     contextPath: parseJson<string[]>(row.context_path_json),
     lineStatus: String(row.line_status) as DialogueNodeRecord["lineStatus"],
     voiceStatus: String(row.voice_status) as DialogueNodeRecord["voiceStatus"],
-    tags: parseJson<string[]>(row.tags_json), isTerminal: boolean(row.is_terminal),
+    tags: parseJson<string[]>(row.tags_json), ...mapFaces(row), isTerminal: boolean(row.is_terminal),
     x: Number(row.x), y: Number(row.y), createdAt: String(row.created_at), updatedAt: String(row.updated_at), texts,
   };
 }
@@ -210,7 +216,7 @@ function mapStoryboardItem(row: Row): StoryboardItemRecord {
     label: String(row.label), title: String(row.title), description: String(row.description), camera: String(row.camera),
     lensMm: row.lens_mm === null ? null : Number(row.lens_mm), gameView: boolean(row.game_view),
     seconds: row.seconds === null ? null : Number(row.seconds), sound: String(row.sound),
-    startsWhen: String(row.starts_when), endsWhen: String(row.ends_when), lineIds: parseJson<string[]>(row.line_ids_json),
+    startsWhen: String(row.starts_when), endsWhen: String(row.ends_when), lineIds: parseJson<string[]>(row.line_ids_json), ...mapFaces(row),
     picturePath: row.picture_path === null ? null : String(row.picture_path),
     drawingPath: row.drawing_path === null ? null : String(row.drawing_path),
     shownPicture: String(row.shown_picture) as StoryboardItemRecord["shownPicture"],
@@ -221,7 +227,7 @@ function mapStoryboardItem(row: Row): StoryboardItemRecord {
 /** Columns an update may write, by field name. */
 const storyboardColumns = {
   part: "part", label: "label", title: "title", description: "description", camera: "camera", lensMm: "lens_mm", gameView: "game_view",
-  seconds: "seconds", sound: "sound", startsWhen: "starts_when", endsWhen: "ends_when", lineIds: "line_ids_json", shownPicture: "shown_picture",
+  seconds: "seconds", sound: "sound", startsWhen: "starts_when", endsWhen: "ends_when", lineIds: "line_ids_json", faces: "faces_json", shownPicture: "shown_picture",
 } as const;
 
 export class ReedProject {
@@ -694,6 +700,7 @@ export class ReedProject {
     if (node.line_status === "final" && input.source === "agent") throw new GuardrailError("Agents cannot edit final node metadata", { lineId: input.lineId });
     this.assertCharacter(input.speakerCharacterId);
     this.assertCharacter(input.listenerCharacterId);
+    for (const mark of input.faces ?? []) this.assertCharacter(mark.characterId);
     if (input.spokenLanguage && !this.getProject().languages.includes(input.spokenLanguage)) {
       throw new ConflictError("Language is not enabled for this project", { language: input.spokenLanguage });
     }
@@ -710,6 +717,7 @@ export class ReedProject {
       pronunciation: input.pronunciation,
       context_path_json: input.contextPath ? JSON.stringify(input.contextPath) : undefined,
       tags_json: input.tags ? JSON.stringify([...new Set(input.tags)].sort()) : undefined,
+      faces_json: input.faces ? JSON.stringify(input.faces) : undefined,
       is_terminal: input.isTerminal === undefined ? undefined : input.isTerminal ? 1 : 0,
       x: input.x,
       y: input.y,
@@ -984,7 +992,8 @@ export class ReedProject {
       if (input.label !== undefined && input.label !== existing.label) this.assertStoryboardLabel(existing.sceneId, input.label);
       // A line that has since left the script may stay where it is; only new references must exist.
       if (input.lineIds) this.assertLines(input.lineIds.filter((lineId) => !existing.lineIds.includes(lineId)));
-      const values = fields.map((field) => field === "lineIds" ? JSON.stringify(input.lineIds) : field === "gameView" ? Number(input.gameView) : input[field]);
+      for (const mark of input.faces ?? []) this.assertCharacter(mark.characterId);
+      const values = fields.map((field) => field === "lineIds" || field === "faces" ? JSON.stringify(input[field]) : field === "gameView" ? Number(input.gameView) : input[field]);
       this.db.prepare(`UPDATE storyboard_items SET ${fields.map((field) => `${storyboardColumns[field]} = ?`).join(", ")}, updated_at = ? WHERE id = ?`)
         .run(...values, now(), input.id);
       if (input.part !== undefined && input.part !== existing.part) {

@@ -1,18 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ConversationGraph, MutationResult, ProjectSnapshot, SceneRecord, StoryboardItemRecord, VoiceRecord } from "@reed/core";
+import type { ConversationGraph, FaceMark, FacePictureRecord, MutationResult, ProjectSnapshot, SceneRecord, StoryboardItemRecord, VoiceRecord } from "@reed/core";
 import { formatStoryboardSeconds, storyboardPace, type StoryboardPictureSlot } from "@reed/schema";
 import type { PromptRequest } from "./app.js";
 import type { MutationName } from "./contract.js";
+import { ShotFaces, faceBook } from "./faces.js";
 import { FilmPlayer, type FilmScene } from "./film.js";
 import { LooseLines, ScriptRow, TalkCard, VoiceButton, sceneTalks, type ScriptActions, type Talk } from "./scene-script.js";
-import { dropPlacement, lineMatches, picturePath, plainText, shownSlot } from "./storyboard-logic.js";
+import { dropPlacement, faceMoments, facesAt, filmTimeline, lineMatches, type FaceMoment, picturePath, plainText, shownSlot } from "./storyboard-logic.js";
 import { DraftField, Picture, cameraLabel, errorMessage, lengthLabel, shownPicture, useMenu, type ScriptLine, SubtitleField, languageName } from "./storyboard-shared.js";
 import { useVoicePlayer } from "./voices.js";
 
 /** What the page shows: a whole scene, one part of it, or what stands beside its shots. */
 export interface StoryboardFocus { sceneId: string | null; part: string | null; beside?: "talks" | "loose"; }
 interface StoryboardPart { name: string; items: StoryboardItemRecord[]; }
-type ItemChanges = Partial<Pick<StoryboardItemRecord, "part" | "label" | "title" | "description" | "camera" | "lensMm" | "gameView" | "seconds" | "sound" | "startsWhen" | "endsWhen" | "lineIds" | "shownPicture">>;
+type ItemChanges = Partial<Pick<StoryboardItemRecord, "part" | "label" | "title" | "description" | "camera" | "lensMm" | "gameView" | "seconds" | "sound" | "startsWhen" | "endsWhen" | "lineIds" | "faces" | "shownPicture">>;
 
 const commonLenses = [18, 24, 28, 35, 50, 75, 100];
 const emptyItems: StoryboardItemRecord[] = [];
@@ -29,6 +30,8 @@ export function besideStoryboard(conversations: readonly ConversationGraph[], it
   }
   return { talkIds, loose };
 }
+
+function sameFaces(left: FaceMark[] = [], right: FaceMark[] = []): boolean { return JSON.stringify(left) === JSON.stringify(right); }
 
 function isStale(error: unknown): boolean { return errorMessage(error).includes("Stale write"); }
 
@@ -137,8 +140,8 @@ function LinePicker({ item, items, script, onAdd }: { item: StoryboardItemRecord
   </div>;
 }
 
-function StoryboardInspector({ item, items, root, script, languages, open, error, playing, actions, onSave, onMove, onRename, onDelete, onPicture, onEnlarge, onText, onOpenLine, onNewPart, onClose }: {
-  item: StoryboardItemRecord | null; items: StoryboardItemRecord[]; root: string; script: Map<string, ScriptLine>; languages: string[]; open: boolean; error: string; playing: string | null; actions: ScriptActions;
+function StoryboardInspector({ item, items, root, script, earlier, languages, open, error, playing, actions, onSave, onMove, onRename, onDelete, onPicture, onEnlarge, onText, onOpenLine, onNewPart, onClose }: {
+  item: StoryboardItemRecord | null; items: StoryboardItemRecord[]; root: string; script: Map<string, ScriptLine>; earlier: ReadonlyMap<string, FaceMoment>; languages: string[]; open: boolean; error: string; playing: string | null; actions: ScriptActions;
   onSave(changes: ItemChanges): void; onMove(direction: -1 | 1): void; onRename(): void; onDelete(): void; onPicture(slot: StoryboardPictureSlot, source: File | "choose" | null): void; onEnlarge(slot: StoryboardPictureSlot): void;
   onText(line: ScriptLine, language: string, text: string, before: string): void; onOpenLine(lineId: string): void; onNewPart(): void; onClose(): void;
 }) {
@@ -147,6 +150,7 @@ function StoryboardInspector({ item, items, root, script, languages, open, error
   if (!item) return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}><header className="storyboard-panel-head"><span>Details</span>{close}</header><div className="panel-empty">Select a shot or a play block to see and change it here.</div>{error && <div className="error-banner" role="alert">{error}</div>}</aside>;
   const play = item.kind === "play";
   const position = items.findIndex((candidate) => candidate.id === item.id);
+  const cut = play ? undefined : filmTimeline([item], () => item.lineIds.flatMap((lineId) => script.get(lineId) ?? []))[0];
   const lensValue = item.gameView ? "game" : item.lensMm === null ? "" : String(item.lensMm);
   const lenses = item.lensMm !== null && !commonLenses.includes(item.lensMm) ? [...commonLenses, item.lensMm].sort((left, right) => left - right) : commonLenses;
   const saveSeconds = (value: string) => { const seconds = value.trim() === "" ? null : Number(value); if (seconds === null || Number.isFinite(seconds)) onSave({ seconds }); };
@@ -172,6 +176,7 @@ function StoryboardInspector({ item, items, root, script, languages, open, error
       {script.size === 0 && <p className="storyboard-hint">This scene has no lines yet. Write them under a picture.</p>}
       <LinePicker item={item} items={items} script={script} onAdd={(lineId) => onSave({ lineIds: [...item.lineIds, lineId] })} />
     </section>
+    {cut && <ShotFaces key={`${item.id}-faces`} cut={cut} earlier={earlier} faces={item.faces ?? []} book={actions.book} onShot={(faces) => onSave({ faces })} onLine={actions.onFaces} />}
   </aside>;
 }
 
@@ -209,8 +214,8 @@ function LargePicture({ item, slot, items, root, lines, onShow, onClose }: { ite
   </dialog>;
 }
 
-export function StoryboardWorkspace({ snapshot, voices, root, scene, focus, language, reference, prompt, refresh, inspectorOpen, onInspector, onFocus, onOpenLine, onOpenTalk }: {
-  snapshot: ProjectSnapshot; voices: VoiceRecord[]; root: string; scene: SceneRecord | null; focus: StoryboardFocus; language: string; reference: string; prompt: PromptRequest; refresh(): Promise<void>;
+export function StoryboardWorkspace({ snapshot, voices, facePictures, root, scene, focus, language, reference, prompt, refresh, inspectorOpen, onInspector, onFocus, onOpenLine, onOpenTalk }: {
+  snapshot: ProjectSnapshot; voices: VoiceRecord[]; facePictures: FacePictureRecord[]; root: string; scene: SceneRecord | null; focus: StoryboardFocus; language: string; reference: string; prompt: PromptRequest; refresh(): Promise<void>;
   inspectorOpen: boolean; onInspector(open: boolean): void; onFocus(focus: StoryboardFocus): void; onOpenLine(lineId: string): void; onOpenTalk(conversationId: string): void;
 }) {
   const [view, setView] = useState<"script" | "pictures">("script");
@@ -226,8 +231,9 @@ export function StoryboardWorkspace({ snapshot, voices, root, scene, focus, lang
   const [dropTarget, setDropTarget] = useState<{ id: string; side: "before" | "after" } | null>(null);
   const items = useMemo(() => scene ? (snapshot.storyboard ?? emptyItems).filter((item) => item.sceneId === scene.id) : emptyItems, [scene, snapshot.storyboard]);
   const conversations = useMemo(() => snapshot.conversations.filter((conversation) => conversation.sceneId === scene?.id), [scene?.id, snapshot.conversations]);
+  const names = useMemo(() => new Map(snapshot.characters.map((character) => [character.id, character.displayNames[language] || character.name])), [language, snapshot.characters]);
+  const book = useMemo(() => faceBook(root, snapshot.characters, names, facePictures), [facePictures, names, root, snapshot.characters]);
   const script = useMemo(() => {
-    const names = new Map(snapshot.characters.map((character) => [character.id, character.displayNames[language] || character.name]));
     const recorded = new Map<string, VoiceRecord[]>();
     for (const voice of voices) recorded.set(voice.lineId, [...(recorded.get(voice.lineId) ?? []), voice]);
     const lines = new Map<string, ScriptLine>();
@@ -238,7 +244,7 @@ export function StoryboardWorkspace({ snapshot, voices, root, scene, focus, lang
       lines.set(node.lineId, { node, conversation: conversation.title, speaker: node.speakerCharacterId ? names.get(node.speakerCharacterId) ?? "" : "", text: textIn(language), spokenText: textIn(node.spokenLanguage), voice: takes.find((take) => take.language === node.spokenLanguage) ?? takes[0] ?? null });
     }
     return lines;
-  }, [conversations, language, snapshot.characters, voices]);
+  }, [conversations, language, names, voices]);
   const talks = useMemo(() => sceneTalks(conversations, script), [conversations, script]);
   const beside = useMemo(() => besideStoryboard(conversations, items), [conversations, items]);
   const reportError = useCallback((failure: unknown) => setError(errorMessage(failure)), []);
@@ -255,6 +261,19 @@ export function StoryboardWorkspace({ snapshot, voices, root, scene, focus, lang
         const node = conversation.nodes.find((candidate) => candidate.lineId === line.node.lineId);
         if (!node || (node.texts.find((entry) => entry.language === lineLanguage)?.text ?? "") !== before) throw new Error("This line changed outside the window, so nothing was overwritten. Please look at it and try again.");
         await window.reed.mutate("setNodeText", { lineId: line.node.lineId, language: lineLanguage, text, expectedVersion: conversation.version, source: "human" });
+      } catch (failure) { setError(errorMessage(failure)); }
+      finally { await refresh(); }
+    };
+    queue.current = queue.current.then(run, run);
+  };
+  const saveFaces = (line: ScriptLine, faces: FaceMark[]) => {
+    const run = async () => {
+      try {
+        setError("");
+        const conversation = await window.reed.getConversation(line.node.conversationId);
+        const node = conversation.nodes.find((candidate) => candidate.lineId === line.node.lineId);
+        if (!node || !sameFaces(node.faces, line.node.faces)) throw new Error("This line changed outside the window, so nothing was overwritten. Please look at it and try again.");
+        await window.reed.mutate("updateNode", { lineId: line.node.lineId, faces, expectedVersion: conversation.version, source: "human" });
       } catch (failure) { setError(errorMessage(failure)); }
       finally { await refresh(); }
     };
@@ -305,7 +324,7 @@ export function StoryboardWorkspace({ snapshot, voices, root, scene, focus, lang
   // What the writer types wins over an older change to the same field; history keeps both. A list of lines is only replaced if it is still the one on screen.
   const saveItem = (item: StoryboardItemRecord, changes: ItemChanges) => void mutate("updateStoryboardItem", { id: item.id, ...changes }, (current) => {
     const latest = current.storyboard?.find((candidate) => candidate.id === item.id);
-    return latest !== undefined && (changes.lineIds === undefined || latest.lineIds.join() === item.lineIds.join());
+    return latest !== undefined && (changes.lineIds === undefined || latest.lineIds.join() === item.lineIds.join()) && (changes.faces === undefined || sameFaces(latest.faces, item.faces));
   });
   const mutateTalk = async (conversation: ConversationGraph, changes: { title?: string; description?: string }) => {
     try { setError(""); await window.reed.mutate("updateConversation", { id: conversation.id, ...changes, expectedVersion: conversation.version, source: "human" }); }
@@ -313,6 +332,9 @@ export function StoryboardWorkspace({ snapshot, voices, root, scene, focus, lang
     finally { await refresh(); }
   };
   const actions: ScriptActions = {
+    book,
+    onFaces: saveFaces,
+    onShotFaces: (item, faces) => saveItem(item, { faces }),
     onText: (line, text) => saveText(line, language, text, line.text),
     onVoice: (line) => { if (line.voice) void voicePlayer.toggle(line.voice); },
     onAddVoice: (line, source) => void (async () => {
@@ -370,7 +392,8 @@ export function StoryboardWorkspace({ snapshot, voices, root, scene, focus, lang
       ].filter(Boolean).join(" "));
     } catch (failure) { setError(errorMessage(failure)); } finally { setFetching(false); }
   };
-  const filmScenes = items.map((item): FilmScene => ({ id: item.id, kind: item.kind, label: item.label, part: item.part, title: item.title, description: item.description, seconds: item.seconds, picture: shownPicture(item), lines: linesOf(item) }));
+  const filmScenes = items.map((item): FilmScene => ({ id: item.id, kind: item.kind, label: item.label, part: item.part, title: item.title, description: item.description, seconds: item.seconds, picture: shownPicture(item), faces: item.faces, lines: linesOf(item) }));
+  const earlier = selected ? facesAt(filmTimeline(items.slice(0, items.indexOf(selected)), linesOf).flatMap(faceMoments), Infinity) : new Map<string, FaceMoment>();
   const playScene = () => { voicePlayer.stop(); setFilm({ title: scene.name, scenes: filmScenes, startId: selected?.id ?? visible[0]?.id ?? null }); };
   const playTalk = (talk: Talk) => { voicePlayer.stop(); setFilm({ title: talk.title, startId: null, scenes: [{ id: talk.conversation.id, kind: "play", label: "", part: "", title: talk.title, description: talk.conversation.description, seconds: null, picture: null, lines: talk.lines }] }); };
   const addTalk = async () => {
@@ -412,7 +435,7 @@ export function StoryboardWorkspace({ snapshot, voices, root, scene, focus, lang
       {focus.beside === "loose" && looseLines.length === 0 && <p className="storyboard-hint">Every line has its place.</p>}</div>
     {items.length > 0 && <PaceBar items={items} sceneName={scene.name} focusPart={focusedPart} onPart={(part) => onFocus({ sceneId: scene.id, part: focusedPart === part ? null : part })} onPlay={playScene} />}
   </main>
-    {!focus.beside && <StoryboardInspector item={selected} items={items} root={root} script={script} languages={[...new Set([language, reference])]} open={inspectorOpen} error={error} playing={voicePlayer.playing} actions={actions} onSave={(changes) => { if (selected) saveItem(selected, changes); }} onMove={(direction) => { if (selected) step(selected, direction); }} onRename={() => { if (selected) void rename(selected); }} onDelete={() => { if (selected) void remove(selected); }} onPicture={(slot, source) => { if (selected) void setPicture(selected, slot, source); }} onEnlarge={(slot) => { if (selected) enlarge(selected, slot); }} onText={saveText} onOpenLine={onOpenLine} onNewPart={() => { if (selected) void newPart(selected); }} onClose={() => onInspector(false)} />}
+    {!focus.beside && <StoryboardInspector item={selected} items={items} root={root} script={script} earlier={earlier} languages={[...new Set([language, reference])]} open={inspectorOpen} error={error} playing={voicePlayer.playing} actions={actions} onSave={(changes) => { if (selected) saveItem(selected, changes); }} onMove={(direction) => { if (selected) step(selected, direction); }} onRename={() => { if (selected) void rename(selected); }} onDelete={() => { if (selected) void remove(selected); }} onPicture={(slot, source) => { if (selected) void setPicture(selected, slot, source); }} onEnlarge={(slot) => { if (selected) enlarge(selected, slot); }} onText={saveText} onOpenLine={onOpenLine} onNewPart={() => { if (selected) void newPart(selected); }} onClose={() => onInspector(false)} />}
     {large && enlarged && <LargePicture item={large} slot={enlarged.slot} items={visible} root={root} lines={linesOf(large)} onShow={enlarge} onClose={() => setEnlarged(null)} />}
-    {film && <FilmPlayer {...film} root={root} onClose={() => setFilm(null)} />}</>;
+    {film && <FilmPlayer {...film} root={root} book={book} onClose={() => setFilm(null)} />}</>;
 }

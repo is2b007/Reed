@@ -11,7 +11,7 @@ const words = (value: string) => value.replaceAll(/([a-z])([A-Z])/gu, "$1 $2").r
 const sentence = (value: string) => value && value[0]!.toUpperCase() + value.slice(1);
 const fieldNames: Record<string, string> = {
   lensMm: "lens", gameView: "game camera", startsWhen: "starts when", endsWhen: "ends when", lineIds: "lines", beatRef: "note", sortOrder: "place in the story", position: "place", beforePart: "comes before",
-  speaker_character_id: "speaker", listener_character_id: "listener", user_script: "script", context_comment: "what is happening", voice_comment: "how to say it", context_path_json: "lines the actor reads first", tags_json: "tags", is_terminal: "may end here", subtitle_override: "subtitle", spoken_language: "spoken in",
+  speaker_character_id: "speaker", listener_character_id: "listener", user_script: "script", context_comment: "what is happening", voice_comment: "how to say it", context_path_json: "lines the actor reads first", tags_json: "tags", faces_json: "faces", is_terminal: "may end here", subtitle_override: "subtitle", spoken_language: "spoken in",
 };
 const fieldName = (field: string) => fieldNames[field] ?? words(field);
 
@@ -46,6 +46,8 @@ export function reviewGroups(changes: readonly MutationRecord[], snapshot: Pick<
     return text ? `${line(lineId)}, “${text.length > 40 ? `${text.slice(0, 38).trimEnd()}…` : text}”` : line(lineId);
   };
 
+  const faces = (value: unknown) => ((typeof value === "string" ? JSON.parse(value) : value ?? []) as Array<{ characterId: string; face: string; at: number }>).map((mark) => `${characters.get(mark.characterId) ?? "somebody"} ${mark.face}${mark.at > 0 ? ` from ${mark.at} s` : ""}`).join(", ");
+
   const lineOnly = new Set(["text.set", "line.status", "voice.status", "node.update"]);
   for (const change of changes) {
     const data = (change.changes ?? {}) as Fields;
@@ -64,7 +66,7 @@ export function reviewGroups(changes: readonly MutationRecord[], snapshot: Pick<
       const earlier = group.entries.get(key);
       group.entries.set(key, { key, what, before: earlier?.before ?? was, after: is, byAgent: change.source === "agent" });
     };
-    const fields = (key: string, name: string) => { for (const field of new Set([...Object.keys(before), ...Object.keys(after)])) add(`${key}:${field}`, `${name}: ${fieldName(field)}`, shown(field, before[field]), shown(field, after[field])); };
+    const fields = (key: string, name: string) => { for (const field of new Set([...Object.keys(before), ...Object.keys(after)])) add(`${key}:${field}`, `${name}: ${fieldName(field)}`, field === "faces" ? faces(before[field]) : shown(field, before[field]), field === "faces" ? faces(after[field]) : shown(field, after[field])); };
     const lineId = String(data.lineId ?? "");
     const label = String(data.label ?? "");
 
@@ -84,7 +86,7 @@ export function reviewGroups(changes: readonly MutationRecord[], snapshot: Pick<
       case "node.delete": add(`node:${lineId}`, "Line deleted", lineId, ""); break;
       case "node.update": {
         const changed = Object.entries((data.fields ?? {}) as Fields).filter(([field, value]) => !["position_x", "position_y", "canvas_x", "canvas_y", "x", "y"].includes(field));
-        for (const [field, value] of changed) add(`node:${lineId}:${field}`, `${quoted(lineId)}: ${fieldName(field)}`, "", field.endsWith("character_id") ? characters.get(String(value)) ?? "nobody" : shown(field, value) || "emptied");
+        for (const [field, value] of changed) add(`node:${lineId}:${field}`, `${quoted(lineId)}: ${fieldName(field)}`, "", field.endsWith("character_id") ? characters.get(String(value)) ?? "nobody" : field === "faces_json" ? faces(value) || "no change of face" : shown(field, value) || "emptied");
         break;
       }
       case "link.create": case "link.delete": {

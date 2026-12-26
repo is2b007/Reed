@@ -28,6 +28,15 @@ describe("review in plain words", () => {
     ], snapshot)).toEqual([{ key: "c", title: "Arrival", entries: [{ key: "node:arrival-1", what: "Keeper, new line", before: "", after: "The lamp is out.", byAgent: false }] }]);
   });
 
+  it("tells whose face changes, and when", () => {
+    const [character] = snapshot.characters;
+    const groups = reviewGroups([
+      change("node.update", { lineId: "arrival-1", fields: { faces_json: JSON.stringify([{ characterId: character?.id, face: "worried", at: 0 }]) } }, "c"),
+      change("storyboard.update", { id: "i", label: "A1", before: {}, after: { faces: [{ characterId: character?.id, face: "sad", at: 2.5 }] } }),
+    ], snapshot);
+    expect(groups.flatMap((group) => group.entries.map((entry) => `${entry.what}: ${entry.after}`))).toEqual(["Keeper, “The lamp is out.”: faces: Keeper worried", "A1: faces: Keeper sad from 2.5 s"]);
+  });
+
   it("names shots, beats, and characters", () => {
     const groups = reviewGroups([
       change("storyboard.update", { id: "i", label: "A1", before: { seconds: 6 }, after: { seconds: 75 } }),

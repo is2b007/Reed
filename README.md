@@ -52,6 +52,7 @@ The **Scene** page holds one beat of the story. Its shots and play blocks stand 
 - **Conversations** are the talks a player can have at any time. They need no picture, don’t count in the scene’s length, and say when they can happen.
 - **Not placed yet** lists the lines of a talk that no shot shows, so none is forgotten.
 - **Voices** live in the project as `voices/<language>/<Line ID>.wav`. Drop a WAV on a line to hear it there.
+- **Faces** change with a line or at a second of a shot where nobody speaks, and stay until that person’s next one.
 - **Play the scene** runs the pictures as a film. Each line lasts as long as its voice, or as long as it takes to say when there is none, and a picture waits until its lines are done.
 
 ### Write branching dialogue visually

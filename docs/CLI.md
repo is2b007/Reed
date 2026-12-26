@@ -65,6 +65,9 @@ Mutation commands accept `--expected-version` where relevant. Final content requ
 | `export-project` | Deterministic Reed JSON. |
 | `export-pixelcrushers` | Single or partitioned Unity JSON plus audio manifest. |
 | `write-line <text>` | Write a line under a shot (`--shot`) or at the end of a conversation (`--conversation`). Reed links it in after the line before it. |
+| `set-faces <line-or-shot-id> [marks...]` | Set who changes their face there: `"Keeper=worried" "Maria=afraid@1.5"`, with the seconds after it begins. No marks clears them. |
+| `add-faces <character> <folder>` | Add every PNG or JPEG in a folder as the face it is named after. |
+| `list-faces` | Pictures of faces in the project. |
 | `add-voice <line-id> <file>` | Copy a WAV into `voices/<language>/<Line ID>.wav`. `--breaks 2.4` marks where a long subtitle changes to its next piece. A newer take replaces the old one. |
 | `add-voices <folder>` | Add every WAV named after a Line ID, with the folder's `subtitle-breaks.json` when there is one. |
 | `list-voices` | Voices in the project with their lengths. |

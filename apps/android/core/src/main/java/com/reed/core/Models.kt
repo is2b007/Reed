@@ -104,6 +104,15 @@ data class NodeTextRecord(
     val updatedAt: String,
 )
 
+/** Somebody's face changes at this second of a line or shot and stays until their next mark. */
+@Serializable
+data class FaceMark(
+    val characterId: String,
+    val face: String,
+    val at: Double = 0.0,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class DialogueNodeRecord(
     val id: String,
@@ -125,6 +134,9 @@ data class DialogueNodeRecord(
     val lineStatus: TextStatus,
     val voiceStatus: VoiceStatus,
     val tags: List<String> = emptyList(),
+    /** Left out while empty, so projects without faces still open in older Reed versions. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val faces: List<FaceMark> = emptyList(),
     val isTerminal: Boolean = false,
     val x: Double,
     val y: Double,
@@ -231,6 +243,7 @@ enum class StoryboardPictureSlot {
 }
 
 /** One card of a scene's storyboard: a shot that is watched, or a play block that is played. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class StoryboardItemRecord(
     val id: String,
@@ -250,6 +263,9 @@ data class StoryboardItemRecord(
     val startsWhen: String = "",
     val endsWhen: String = "",
     val lineIds: List<String> = emptyList(),
+    /** Left out while empty, so projects without faces still open in older Reed versions. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val faces: List<FaceMark> = emptyList(),
     val picturePath: String? = null,
     val drawingPath: String? = null,
     val shownPicture: StoryboardPictureSlot = StoryboardPictureSlot.PICTURE,

@@ -6,6 +6,7 @@ import { Argument, Command, Option } from "commander";
 import {
   ReedError,
   ReedProject,
+  addFacePictures,
   addVoice,
   addVoices,
   checkpointProjectGit,
@@ -22,6 +23,7 @@ import {
   getVoiceBudget,
   getSchemaDescriptor,
   initializeProjectGit,
+  listFacePictures,
   listVoices,
   inspectProjectGit,
   setProjectGitRemote,
@@ -585,6 +587,30 @@ program.command("export-voice")
       language: options.language, characterIds: options.character?.split(","), voiceStatuses: options.status?.split(","), lineStatuses: options.lineStatus?.split(","), outputDirectory: options.output,
     })), command);
   });
+
+/** People are named by their name in the project, or by ID. */
+function characterId(project: ReedProject, name: string): string {
+  const found = project.listCharacters().find((character) => character.id === name || character.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase());
+  if (!found) throw new Error(`No character is called ${name}`);
+  return found.id;
+}
+
+program.command("set-faces").description("set who changes their face on a line or shot; no marks clears them").argument("<line-or-shot-id>").argument("[marks...]", "Name=face, or Name=face@seconds after it begins")
+  .action(async (id: string, marks: string[], _options: unknown, command: Command) => print(await useProject<unknown>(command, (project) => {
+    const faces = marks.map((mark) => {
+      const [, name, face, at] = /^(.+)=([^=@]+)(?:@([\d.]+))?$/u.exec(mark) ?? [];
+      if (!name || !face) throw new Error(`Expected Name=face or Name=face@seconds, received ${mark}`);
+      return { characterId: characterId(project, name), face, at: Number(at ?? 0) };
+    });
+    const { source } = globals(command);
+    return project.listStoryboard().some((item) => item.id === id) ? project.updateStoryboardItem({ id, faces, source }) : project.updateNode({ lineId: id, faces, source });
+  }), command));
+
+program.command("add-faces").description("add pictures of a character's faces: every PNG or JPEG in a folder, named after its face").argument("<character>").argument("<folder>")
+  .action(async (character: string, folder: string, _options: unknown, command: Command) => print(await useProject(command, (project) => addFacePictures(project, characterId(project, character), folder)), command));
+
+program.command("list-faces").description("list the pictures of faces in the project")
+  .action(async (_options: unknown, command: Command) => print(await useProject(command, (project) => listFacePictures(project.paths)), command));
 
 program.command("add-voice").description("copy a WAV into the project as the voice of one line").argument("<line-id>").argument("<file>")
   .option("--language <code>", "the language that is heard; the line's spoken language when left out")

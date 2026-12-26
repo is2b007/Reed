@@ -10,6 +10,8 @@ When the project has storyboards, `reed-storyboard.json` is written beside the d
 
 Voices live in the project as `voices/<language>/<Line ID>.wav`, the same name the `VoiceOverFile` field carries. `reed copy-voices <directory>` copies them into the game, together with `subtitle-breaks.json`: for lines whose text holds a `|`, the seconds at which the subtitle changes.
 
+A line whose faces change has a `Faces` field, such as `Keeper=worried; Maria=afraid@1.5`: the actor's name, the face, and the seconds after the line begins when it is not at its start. Read it in `OnConversationLine` and let each face stay until the next one. `reed-storyboard.json` carries the same as lists, on each line and on each shot.
+
 Partition Base ID ranges are persisted. Validation blocks overlapping ranges before output, so multiple databases can be loaded or merged without regenerating IDs.
 
 ## Import into Unity

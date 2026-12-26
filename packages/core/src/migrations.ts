@@ -285,6 +285,14 @@ const migrations: Migration[] = [
       CREATE INDEX idx_storyboard_scene ON storyboard_items(scene_id, position, id);
     `,
   },
+  {
+    version: 5,
+    name: "faces",
+    sql: `
+      ALTER TABLE dialogue_nodes ADD COLUMN faces_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE storyboard_items ADD COLUMN faces_json TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

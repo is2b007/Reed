@@ -6,6 +6,7 @@ import { PDFDocument, rgb } from "pdf-lib";
 import { formatStoryboardSeconds, storyboardPace, type StoryboardItemKind, type StoryboardPictureSlot } from "@reed/schema";
 import { atomicWriteFile } from "./atomic-write.js";
 import { ConflictError, NotFoundError } from "./errors.js";
+import { namedFaces } from "./faces.js";
 import type { SceneRecord, StoryboardItemRecord } from "./models.js";
 import type { ReedProjectPaths } from "./paths.js";
 import { drawRichLine, loadPdfFonts, wrapRichText } from "./pdf-text.js";
@@ -49,6 +50,14 @@ export function nextStoryboardLabel(items: ReadonlyArray<Pick<StoryboardItemReco
 
 /** Copies an image into <project>/storyboard/<scene>/ and returns its path relative to the project. Files are named by content and never overwritten. */
 export async function storeStoryboardPicture(paths: ReedProjectPaths, filePath: string, target: { sceneSlug: string; label: string; slot: StoryboardPictureSlot }): Promise<string> {
+  return storePicture(paths, filePath, filePart(target.sceneSlug), `${filePart(target.label)}-${target.slot}`);
+}
+
+export async function storeFacePicture(paths: ReedProjectPaths, filePath: string, characterId: string, face: string): Promise<string> {
+  return storePicture(paths, filePath, path.posix.join("faces", characterId), face);
+}
+
+async function storePicture(paths: ReedProjectPaths, filePath: string, folder: string, name: string): Promise<string> {
   const source = path.resolve(filePath);
   const info = await stat(source).catch(() => null);
   if (!info?.isFile()) throw new NotFoundError("Image file", source);
@@ -57,7 +66,7 @@ export async function storeStoryboardPicture(paths: ReedProjectPaths, filePath: 
   const type = pictureType(bytes);
   if (!type) throw new ConflictError("Storyboard images must be PNG or JPEG files", { filePath: source });
   const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 10);
-  const relative = path.posix.join("storyboard", filePart(target.sceneSlug), `${filePart(target.label)}-${target.slot}-${hash}.${type.extension}`);
+  const relative = path.posix.join("storyboard", folder, `${name}-${hash}.${type.extension}`);
   const destination = path.join(paths.root, relative);
   await mkdir(path.dirname(destination), { recursive: true });
   await writeFile(destination, bytes, { flag: "wx" }).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
@@ -104,8 +113,9 @@ export function buildStoryboardExport(reed: ReedProject) {
           sound: item.sound, startsWhen: item.startsWhen, endsWhen: item.endsWhen,
           lines: item.lineIds.flatMap((lineId) => {
             const node = lines.get(lineId);
-            return node ? [{ lineId, file: `${lineId}.wav`, speaker: node.speakerCharacterId ? speakers.get(node.speakerCharacterId) ?? "" : "" }] : [];
+            return node ? [{ lineId, file: `${lineId}.wav`, speaker: node.speakerCharacterId ? speakers.get(node.speakerCharacterId) ?? "" : "", faces: namedFaces(node.faces, speakers) }] : [];
           }),
+          faces: namedFaces(item.faces, speakers),
           picture: item.picturePath, drawing: item.drawingPath,
         })),
       }];

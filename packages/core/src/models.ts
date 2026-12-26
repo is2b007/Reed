@@ -1,4 +1,5 @@
 import type {
+  FaceMark,
   MutationRecord,
   NodeKind,
   StoryboardItemKind,
@@ -87,6 +88,8 @@ export interface DialogueNodeRecord {
   lineStatus: TextStatus;
   voiceStatus: VoiceStatus;
   tags: string[];
+  /** Left out while empty, so projects without faces still open in older Reed versions. */
+  faces?: FaceMark[];
   isTerminal: boolean;
   x: number;
   y: number;
@@ -158,6 +161,8 @@ export interface StoryboardItemRecord {
   startsWhen: string;
   endsWhen: string;
   lineIds: string[];
+  /** Faces that change without a word being said. Left out while empty. */
+  faces?: FaceMark[];
   /** Pictures are files inside the project, relative to its root. */
   picturePath: string | null;
   drawingPath: string | null;

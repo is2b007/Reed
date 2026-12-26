@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatStoryboardSeconds } from "@reed/schema";
-import { filmPosition, filmStep, filmTimeline, lineAt, plainText, subtitleAt, type FilmCut, type FilmLine } from "./storyboard-logic.js";
+import { formatStoryboardSeconds, type FaceMark } from "@reed/schema";
+import { FaceImage, type FaceBook } from "./faces.js";
+import { faceMoments, facesAt, filmPosition, filmStep, filmTimeline, lineAt, plainText, subtitleAt, type FilmCut, type FilmLine } from "./storyboard-logic.js";
 import { Picture, loadPicture, type ScriptLine } from "./storyboard-shared.js";
 import { loadVoice } from "./voices.js";
 
 /** One picture of the film, a play block, or a talk that has no picture at all. */
-export interface FilmScene { id: string; kind: "shot" | "play"; label: string; part: string; title: string; description: string; seconds: number | null; picture: string | null; lines: ScriptLine[]; }
+export interface FilmScene { id: string; kind: "shot" | "play"; label: string; part: string; title: string; description: string; seconds: number | null; picture: string | null; faces?: FaceMark[]; lines: ScriptLine[]; }
 type Cut = FilmCut<FilmScene, ScriptLine>;
 interface Sound { line: FilmLine<ScriptLine>; state: "loading" | "sounding" | "silent"; audio: HTMLAudioElement | null; }
 
@@ -55,11 +56,12 @@ function useFilmClock(root: string, cuts: Cut[], begin: number) {
   return { time, total, playing, seek, toggle };
 }
 
-export function FilmPlayer({ scenes, startId, root, title, onClose }: { scenes: FilmScene[]; startId: string | null; root: string; title: string; onClose(): void }) {
+export function FilmPlayer({ scenes, startId, root, book, title, onClose }: { scenes: FilmScene[]; startId: string | null; root: string; book: FaceBook; title: string; onClose(): void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cuts = useMemo<Cut[]>(() => filmTimeline(scenes, (scene) => scene.lines), [scenes]);
   const { time, total, playing, seek, toggle } = useFilmClock(root, cuts, cuts.find((cut) => cut.item.id === startId)?.start ?? 0);
   useEffect(() => { const dialog = dialogRef.current; if (dialog && !dialog.open) dialog.showModal(); return () => { if (dialog?.open) dialog.close(); }; }, []);
+  const moments = useMemo(() => cuts.flatMap(faceMoments), [cuts]);
   const index = filmPosition(cuts, time);
   const cut = cuts[index];
   const next = cuts[index + 1];
@@ -74,6 +76,8 @@ export function FilmPlayer({ scenes, startId, root, title, onClose }: { scenes: 
   if (!cut) return null;
   const { item, lines } = cut;
   const count = `${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
+  const here = new Set([...lines.map((spoken) => spoken.line.node.speakerCharacterId), ...moments.filter((moment) => moment.time >= cut.start && moment.time < cut.end).map((moment) => moment.characterId)]);
+  const faces = [...facesAt(moments, time).values()].filter((moment) => here.has(moment.characterId));
   const subtitle = line ? subtitleAt(line, time) : "";
   const strip = cuts.filter((candidate) => candidate.item.part === item.part);
   return <dialog ref={dialogRef} className="storyboard-film with-lines" aria-label={`${title}, played as a film`} onCancel={(event) => { event.preventDefault(); onClose(); }}
@@ -88,6 +92,7 @@ export function FilmPlayer({ scenes, startId, root, title, onClose }: { scenes: 
       {subtitle && <p className="storyboard-subtitle">{subtitle}</p>}</div>
     <aside><h2>{[item.label, item.kind === "play" ? item.title : item.part].filter(Boolean).join(", ")}</h2>
       <p>{lines.length === 0 ? item.kind === "play" ? "The player plays here" : "Nobody speaks" : line ? `Line ${lines.indexOf(line) + 1} of ${lines.length}` : count}</p>
+      {faces.length > 0 && <div className="film-faces">{faces.map((moment) => <figure key={moment.characterId}><FaceImage book={book} {...moment} /><figcaption><b>{book.names.get(moment.characterId)}</b>{moment.face}</figcaption></figure>)}</div>}
       {lines.map((spoken) => <button type="button" key={spoken.line.node.lineId} ref={spoken === line ? spokenRef : undefined} aria-current={spoken === line ? "true" : undefined} onClick={() => seek(spoken.start)}><b>{spoken.line.speaker || "No speaker"}</b>{plainText(spoken.line.text) || "No text in this language"}{spoken === line && <i style={{ scale: `${(time - spoken.start) / (spoken.end - spoken.start)} 1` }} />}</button>)}</aside>
     <footer><button type="button" className="primary" onClick={toggle}>{time >= total ? "Play again" : playing ? "Pause" : "Play"}</button>
       <button type="button" aria-label="Line before" title="Line before (←)" onClick={() => seek(filmStep(cuts, time, -1))}>←</button><button type="button" aria-label="Next line" title="Next line (→)" onClick={() => seek(filmStep(cuts, time, 1))}>→</button>

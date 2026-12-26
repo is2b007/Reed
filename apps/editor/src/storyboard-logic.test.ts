@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropPlacement, filmPosition, filmStep, filmTimeline, hasChoices, lineAt, lineMatches, linesSeconds, missingSeconds, plainText, shortTitle, shownSlot, speakingSeconds, subtitleAt, subtitlePieces, talkOrder, writtenLine } from "./storyboard-logic.js";
+import { dropPlacement, faceMoments, facesAt, filmPosition, filmStep, filmTimeline, hasChoices, lineAt, lineMatches, linesSeconds, missingSeconds, plainText, shortTitle, shownSlot, speakingSeconds, subtitleAt, subtitlePieces, talkOrder, writtenLine } from "./storyboard-logic.js";
 
 const heard = (text: string, seconds?: number, breaks: number[] = []) => ({ text, spokenText: "", voice: seconds === undefined ? null : { seconds, breaks } });
 
@@ -16,6 +16,18 @@ describe("storyboard film", () => {
     expect(missingSeconds({ kind: "play", seconds: 2 }, items[2]?.said ?? [])).toBeNull();
     expect([0, 9.9, 10, 99].map((time) => filmPosition(cuts, time))).toEqual([0, 0, 1, 3]);
     expect(filmPosition([], 0)).toBe(0);
+  });
+
+  it("lets a face stay until that person's next one, on a line or in a silent moment", () => {
+    const line = (lineId: string, faces: Array<{ characterId: string; face: string; at: number }>) => ({ ...heard(lineId, 2), node: { lineId, faces } });
+    const faced = filmTimeline([
+      { kind: "shot" as const, seconds: 8, faces: [{ characterId: "maria", face: "sad", at: 6 }], said: [line("one", [{ characterId: "maria", face: "happy", at: 0 }, { characterId: "keeper", face: "worried", at: 1 }])] },
+      { kind: "shot" as const, seconds: 4, said: [line("two", [])] },
+    ], (item) => item.said);
+    const moments = faced.flatMap((cut) => faceMoments(cut));
+    expect(moments.map(({ characterId, face, time, lineId }) => [characterId, face, time, lineId])).toEqual([["maria", "happy", 3, "one"], ["keeper", "worried", 4, "one"], ["maria", "sad", 6, null]]);
+    const worn = (time: number) => Object.fromEntries([...facesAt(moments, time)].map(([who, moment]) => [who, moment.face]));
+    expect([2, 3, 5.9, 11].map(worn)).toEqual([{}, { maria: "happy" }, { maria: "happy", keeper: "worried" }, { maria: "sad", keeper: "worried" }]);
   });
 
   it("shows a subtitle only while its line is heard, and changes it at the marked second", () => {

@@ -913,15 +913,15 @@ class ReedCore(
         """INSERT INTO nodes
             (id,project_id,conversation_id,line_id,entry_numeric_id,kind,speaker_character_id,listener_character_id,
              spoken_language,sequence_text,conditions,user_script,subtitle_override,context_comment,voice_comment,
-             pronunciation,context_path_json,line_status,voice_status,tags_json,is_terminal,x,y,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             pronunciation,context_path_json,line_status,voice_status,tags_json,is_terminal,x,y,created_at,updated_at,faces_json)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         arrayOf<Any?>(
             value.id, projectId, value.conversationId, value.lineId, value.entryNumericId, value.kind.wire,
             value.speakerCharacterId, value.listenerCharacterId, value.spokenLanguage, value.sequence, value.conditions,
             value.userScript, value.subtitleOverride, value.contextComment, value.voiceComment, value.pronunciation,
             json.encodeToString(value.contextPath), value.lineStatus.wire, value.voiceStatus.wire,
             json.encodeToString(value.tags), if (value.isTerminal) 1 else 0, value.x, value.y,
-            value.createdAt, value.updatedAt
+            value.createdAt, value.updatedAt, json.encodeToString(value.faces)
         )
     )
 
@@ -954,13 +954,14 @@ class ReedCore(
     private fun insertStoryboardItem(db: SQLiteDatabase, value: StoryboardItemRecord) = db.execSQL(
         """INSERT INTO storyboard_items
             (id,project_id,scene_id,kind,position,part,label,title,description,camera,lens_mm,game_view,seconds,sound,
-             starts_when,ends_when,line_ids_json,picture_path,drawing_path,shown_picture,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             starts_when,ends_when,line_ids_json,picture_path,drawing_path,shown_picture,created_at,updated_at,faces_json)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         arrayOf<Any?>(
             value.id, value.projectId, value.sceneId, value.kind.name.lowercase(), value.position, value.part, value.label,
             value.title, value.description, value.camera, value.lensMm, if (value.gameView) 1 else 0, value.seconds,
             value.sound, value.startsWhen, value.endsWhen, json.encodeToString(value.lineIds), value.picturePath,
-            value.drawingPath, value.shownPicture.name.lowercase(), value.createdAt, value.updatedAt
+            value.drawingPath, value.shownPicture.name.lowercase(), value.createdAt, value.updatedAt,
+            json.encodeToString(value.faces)
         )
     )
 
@@ -1210,6 +1211,7 @@ class ReedCore(
         camera = string("camera"), lensMm = nullableDouble("lens_mm"), gameView = int("game_view") != 0,
         seconds = nullableDouble("seconds"), sound = string("sound"), startsWhen = string("starts_when"),
         endsWhen = string("ends_when"), lineIds = json.decodeFromString(string("line_ids_json")),
+        faces = json.decodeFromString(string("faces_json")),
         picturePath = nullableString("picture_path"), drawingPath = nullableString("drawing_path"),
         shownPicture = StoryboardPictureSlot.entries.first { it.name.lowercase() == string("shown_picture") },
         createdAt = string("created_at"), updatedAt = string("updated_at")
@@ -1224,6 +1226,7 @@ class ReedCore(
         contextComment = string("context_comment"), voiceComment = string("voice_comment"), pronunciation = string("pronunciation"),
         contextPath = json.decodeFromString(string("context_path_json")), lineStatus = textStatus(string("line_status")),
         voiceStatus = voiceStatus(string("voice_status")), tags = json.decodeFromString(string("tags_json")),
+        faces = json.decodeFromString(string("faces_json")),
         isTerminal = int("is_terminal") != 0, x = double("x"), y = double("y"),
         createdAt = string("created_at"), updatedAt = string("updated_at")
     )

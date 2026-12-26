@@ -29,6 +29,7 @@ import {
   readStoryboardPicture,
   readVoice,
   addVoice,
+  listFacePictures,
   listVoices,
   writeLine,
   takeInStoryboardDrawings,
@@ -380,6 +381,7 @@ async function bootstrap(project: ReedProject): Promise<EditorBootstrap> {
     validation: validateProject(project),
     lastChangeSequence: changes.at(-1)?.sequence ?? 0,
     voices: await listVoices(project.paths),
+    facePictures: await listFacePictures(project.paths),
   };
 }
 

@@ -200,12 +200,32 @@ class ReedCoreTest {
     }
 
     @Test
+    fun facesRoundTripAndStayOutOfProjectsWithoutThem() {
+        val created = core.createProject("Harbour", "harbour")
+        assertTrue(!core.exportProjectJson(created.project.id).contains("\"faces\""))
+
+        val scene = created.scenes.single()
+        val marks = listOf(FaceMark("keeper", "worried"), FaceMark("maria", "afraid", 1.5))
+        val shot = StoryboardItemRecord(
+            id = "shot-1", projectId = created.project.id, sceneId = scene.id, kind = StoryboardItemKind.SHOT, position = 0,
+            label = "A1", faces = marks, createdAt = scene.createdAt, updatedAt = scene.updatedAt,
+        )
+        val conversations = created.conversations.map { graph -> graph.copy(nodes = graph.nodes.map { it.copy(faces = marks) }) }
+        core.importSnapshot(created.copy(conversations = conversations, storyboard = listOf(shot)))
+
+        val stored = core.exportSnapshot(created.project.id)
+        assertEquals(marks, stored.storyboard.single().faces)
+        assertTrue(stored.conversations.flatMap { it.nodes }.all { it.faces == marks })
+    }
+
+    @Test
     fun databasesFromBeforeStoryboardsKeepTheirProjects() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val name = "upgrade-${System.nanoTime()}.sqlite"
         val projectId = ReedCore(context, name).use { it.createProject("Older", "older").project.id }
         context.openOrCreateDatabase(name, 0, null).use { db ->
             db.execSQL("DROP TABLE storyboard_items")
+            db.execSQL("ALTER TABLE nodes RENAME COLUMN faces_json TO not_there_yet")
             db.version = 1
         }
         ReedCore(context, name).use { assertEquals("Older", it.exportSnapshot(projectId).project.name) }

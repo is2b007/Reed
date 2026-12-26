@@ -58,6 +58,26 @@ export function filmTimeline<T extends TimedItem, L extends HeardLine>(items: re
   });
 }
 
+/** Faces every project can use without setting anything up. */
+export const DEFAULT_FACES = ["neutral", "happy", "laugh", "sad", "grief", "angry", "afraid", "surprised", "determined", "worried", "tender"] as const;
+
+interface Mark { characterId: string; face: string; at: number; }
+/** A change of face at its second in the film. */
+export interface FaceMoment extends Mark { time: number; lineId: string | null; }
+type FacedLine = { node: { lineId: string; faces?: readonly Mark[] } };
+
+/** Every change of face in one picture, in the order it is seen: with a line, or while nobody speaks. */
+export function faceMoments(cut: { item: { faces?: readonly Mark[] }; start: number; lines: ReadonlyArray<{ line: FacedLine; start: number }> }): FaceMoment[] {
+  const silent = (cut.item.faces ?? []).map((mark) => ({ ...mark, time: cut.start + mark.at, lineId: null }));
+  const spoken = cut.lines.flatMap(({ line, start }) => (line.node.faces ?? []).map((mark) => ({ ...mark, time: start + mark.at, lineId: line.node.lineId })));
+  return [...silent, ...spoken].sort((left, right) => left.time - right.time);
+}
+
+/** The face everybody wears at a moment: their last change before it. */
+export function facesAt(moments: readonly FaceMoment[], time: number): Map<string, FaceMoment> {
+  return new Map(moments.filter((moment) => moment.time <= time).map((moment) => [moment.characterId, moment]));
+}
+
 export function filmPosition(cuts: ReadonlyArray<{ end: number }>, time: number): number {
   const index = cuts.findIndex((cut) => time < cut.end);
   return index < 0 ? Math.max(0, cuts.length - 1) : index;

@@ -1,15 +1,19 @@
 import React, { useRef, useState } from "react";
-import type { CharacterRecord, ConversationGraph, StoryboardItemRecord } from "@reed/core";
+import type { CharacterRecord, ConversationGraph, FaceMark, StoryboardItemRecord } from "@reed/core";
 import { formatStoryboardSeconds, type StoryboardPictureSlot } from "@reed/schema";
-import { hasChoices, lineSeconds, missingSeconds, plainText, shortTitle, shownSlot, talkOrder, writtenLine } from "./storyboard-logic.js";
+import { LineFaces, SilentFace, type FaceBook } from "./faces.js";
+import { filmTimeline, hasChoices, lineSeconds, missingSeconds, plainText, shortTitle, shownSlot, talkOrder, writtenLine } from "./storyboard-logic.js";
 import { DraftField, Picture, SubtitleField, cameraLabel, errorMessage, lengthLabel, shownPicture, useMenu, type ScriptLine } from "./storyboard-shared.js";
 
 /** A conversation of the scene with its lines in the order they are met. */
 export interface Talk { conversation: ConversationGraph; title: string; lines: ScriptLine[]; choices: boolean; }
 
 export interface ScriptActions {
+  book: FaceBook;
   onText(line: ScriptLine, text: string): void;
   onVoice(line: ScriptLine): void;
+  onFaces(line: ScriptLine, faces: FaceMark[]): void;
+  onShotFaces(item: StoryboardItemRecord, faces: FaceMark[]): void;
   onAddVoice(line: ScriptLine, source: File | "choose"): void;
   /** Resolves to an explanation when the line could not be written. */
   onWrite(place: { itemId?: string; conversationId?: string }, written: { speakerId: string | null; text: string }): Promise<string | null>;
@@ -43,14 +47,18 @@ export function VoiceButton({ line, playing, onPlay, onAdd }: { line: ScriptLine
     <svg viewBox="0 0 10 10" aria-hidden="true">{playing ? <path d="M2 2h6v6H2z" /> : <path d="M3 1.6 8.4 5 3 8.4z" />}</svg></button>;
 }
 
-function ScriptLines({ lines, playing, actions, after }: { lines: ScriptLine[]; playing: string | null; actions: ScriptActions; after?(line: ScriptLine): React.ReactNode }) {
-  if (lines.length === 0) return null;
-  return <ul className="script-lines">{lines.map((line) => { const { lineId, lineStatus } = line.node; return <li key={lineId}>
+function ScriptLines({ lines, item, playing, actions, after }: { lines: ScriptLine[]; item?: StoryboardItemRecord; playing: string | null; actions: ScriptActions; after?(line: ScriptLine): React.ReactNode }) {
+  const silent = item?.faces ?? [];
+  if (lines.length === 0 && silent.length === 0) return null;
+  const starts = item && silent.length > 0 ? filmTimeline([item], () => lines)[0]?.lines.map((line) => line.start) ?? [] : [];
+  // A face that changes without words stands before the first line that begins after it.
+  const silentBefore = (index: number) => item ? silent.filter((mark) => starts.filter((start) => start <= mark.at).length === index).map((mark) => <SilentFace key={`${mark.characterId} ${mark.at}`} mark={mark} faces={silent} book={actions.book} onFaces={(faces) => actions.onShotFaces(item, faces)} />) : null;
+  return <ul className="script-lines">{lines.map((line, index) => { const { lineId, lineStatus } = line.node; return <React.Fragment key={lineId}>{silentBefore(index)}<li>
     <VoiceButton line={line} playing={playing === lineId} onPlay={() => actions.onVoice(line)} onAdd={(source) => actions.onAddVoice(line, source)} />
-    <b>{line.speaker || "No speaker"}</b>
+    <div className="script-speaker"><b>{line.speaker || "No speaker"}</b><LineFaces line={line} book={actions.book} onFaces={(faces) => actions.onFaces(line, faces)} /></div>
     {lineStatus === "final" ? <p title="This line is final. Change it in Graph.">{plainText(line.text)}</p> : <SubtitleField label={`What ${line.speaker || "this line"} says`} text={line.text} placeholder="No text in this language" onSave={(text) => actions.onText(line, text)} />}
     {after?.(line)}
-  </li>; })}</ul>;
+  </li></React.Fragment>; })}{silentBefore(lines.length)}</ul>;
 }
 
 /** The empty row under a shot or talk. Enter keeps the line and leaves the cursor for the next one. */
@@ -96,7 +104,7 @@ export function ScriptRow({ item, root, talks, free, script, characters, selecte
       {item.description && <p>{item.description}</p>}
       {play && (item.startsWhen || item.endsWhen) && <p className="script-when">{[item.startsWhen && `Starts when: ${item.startsWhen}`, item.endsWhen && `Ends when: ${item.endsWhen}`].filter(Boolean).join(" · ")}</p>}
       {play ? here.map((entry) => <TalkBlock key={entry.talk.conversation.id} talk={entry.talk} lines={entry.lines} item={item} playing={playing} characters={characters} actions={actions} />)
-        : <ScriptLines lines={lines} playing={playing} actions={actions} />}
+        : <ScriptLines lines={lines} item={item} playing={playing} actions={actions} />}
       {(!play || here.length === 0) && <WriteLine place={{ itemId: item.id }} characters={characters} actions={actions} />}
       {play && free.length > 0 && <select className="script-place" aria-label={`Put a conversation into ${item.label}`} value="" onChange={(event) => { const talk = free.find((candidate) => candidate.conversation.id === event.target.value); if (talk) actions.onPlace(item, talk.lines.map((line) => line.node.lineId)); }}><option value="">+ Put a conversation here</option>{free.map((talk) => <option key={talk.conversation.id} value={talk.conversation.id}>{talk.title}</option>)}</select>}
     </div>

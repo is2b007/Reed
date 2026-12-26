@@ -1,6 +1,7 @@
 import type {
   BackupRecord,
   ConversationGraph,
+  FacePictureRecord,
   MutationRecord,
   ProjectGitAutoSyncOutcome,
   ProjectGitCheckpointResult,
@@ -65,6 +66,8 @@ export interface EditorBootstrap {
   lastChangeSequence: number;
   /** Recordings in the voices folder, linked to lines by their file name. */
   voices: VoiceRecord[];
+  /** Pictures of the cast's faces, for choosing one. */
+  facePictures: FacePictureRecord[];
 }
 
 export type MutationName =
