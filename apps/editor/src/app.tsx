@@ -12,6 +12,7 @@ import { GAME_LANGUAGE_CATALOG, GAME_LANGUAGE_PRESET, canonicalizeLanguageCode, 
 import type { AppearancePreference, AppearanceState, AutoSyncState, EditorBootstrap, ExportKind, MutationName, SaveStateEvent, UpdateState, WorkspaceId } from "./contract.js";
 import type { RecentProject } from "./recent-projects.js";
 import { conditionVariableNames, createPickerPosition, evaluatePlaytestCondition, globalShortcut, nextAppearancePreference, nextMenuIndex, nodeKindOptions, nodePositionForConnectionDrop, parseLanguageList, promptValueIsValid, speakerAccent, variableInitialValueLabel, type AddableNodeKind } from "./ui-logic.js";
+import { StoryboardWorkspace, storyboardParts, type StoryboardFocus } from "./storyboard.js";
 import reedLogo from "../assets/reed-logo.png";
 
 type Workspace = WorkspaceId;
@@ -27,6 +28,7 @@ interface ConnectionCreatePicker {
 
 const workspaces: Array<{ id: Workspace; label: string; key: string }> = [
   { id: "graph", label: "Graph", key: "1" }, { id: "beats", label: "Beats", key: "2" },
+  { id: "storyboard", label: "Storyboard", key: "" },
   { id: "playtest", label: "Playtest", key: "3" }, { id: "translation", label: "Translation", key: "4" },
   { id: "characters", label: "Characters", key: "5" }, { id: "variables", label: "Variables", key: "0" },
   { id: "validation", label: "Validation", key: "6" },
@@ -34,7 +36,7 @@ const workspaces: Array<{ id: Workspace; label: string; key: string }> = [
   { id: "history", label: "History", key: "" },
   { id: "read", label: "Read", key: "9" },
 ];
-const primaryWorkspaces = workspaces.slice(0, 4);
+const primaryWorkspaces = workspaces.slice(0, 5);
 const secondaryWorkspaceGroups = [
   { label: "Project", items: workspaces.filter((item) => item.id === "characters" || item.id === "variables") },
   { label: "Quality", items: workspaces.filter((item) => item.id === "validation" || item.id === "review") },
@@ -60,6 +62,7 @@ function WorkspaceIcon({ workspace }: { workspace: Workspace }) {
   const content = (() => {
     if (workspace === "graph") return <><circle cx="5" cy="5" r="2" /><circle cx="19" cy="7" r="2" /><circle cx="12" cy="19" r="2" /><path d="M7 5.4 17 6.6M6.2 6.8l4.6 10.4M17.8 8.7l-4.6 8.5" /></>;
     if (workspace === "beats") return <><path d="M6 3v18M6 6h5M6 12h9M6 18h12" /><circle cx="6" cy="6" r="1.5" /><circle cx="6" cy="12" r="1.5" /><circle cx="6" cy="18" r="1.5" /></>;
+    if (workspace === "storyboard") return <><path d="M3 5h8v6H3zM13 5h8v6h-8zM3 14h8v5H3zM13 14h8v5h-8z" /></>;
     if (workspace === "playtest") return <><path d="m9 7 8 5-8 5V7Z" /><circle cx="12" cy="12" r="10" /></>;
     if (workspace === "translation") return <><path d="M4 5h9M8.5 3v2c0 4-2 7-5 9M6 10c1.5 1.8 3.2 3 5.2 3.8M14 19l3.2-8 3.2 8M15.2 16h4" /></>;
     if (workspace === "characters") return <><circle cx="9" cy="8" r="3" /><circle cx="17" cy="9" r="2.4" /><path d="M3.5 20c.5-4 2.4-6 5.5-6s5 2 5.5 6M14 15c3.6-.6 5.7 1 6.5 4" /></>;
@@ -241,9 +244,10 @@ function focusGraphNodeWhenReady(nodeId: string, remainingFrames = 120): void {
   }
   if (remainingFrames > 0) window.requestAnimationFrame(() => focusGraphNodeWhenReady(nodeId, remainingFrames - 1));
 }
+function isTranslationGap(issue: ValidationIssue): boolean { return issue.code === "MISSING_TRANSLATION" && issue.severity === "warning"; }
 function validationIssueKey(issue: ValidationIssue): string { return [issue.code, issue.severity, issue.sceneId, issue.conversationId, issue.nodeId, issue.lineId, issue.language, issue.message].join("\u001f"); }
 
-interface PromptConfig {
+export interface PromptConfig {
   title: string;
   label: string;
   description?: string;
@@ -253,7 +257,7 @@ interface PromptConfig {
   requiredValue?: string;
   options?: Array<{ value: string; label: string }>;
 }
-type PromptRequest = (config: PromptConfig) => Promise<string | null>;
+export type PromptRequest = (config: PromptConfig) => Promise<string | null>;
 const PromptContext = React.createContext<PromptRequest | null>(null);
 
 function ModalDialog({ labelledBy, onClose, children }: { labelledBy: string; onClose(): void; children: React.ReactNode }) {
@@ -278,7 +282,7 @@ function PromptDialog({ config, onFinish }: { config: PromptConfig; onFinish(val
     <form className="prompt-dialog" onSubmit={(event) => { event.preventDefault(); if (valid) onFinish(value); }} onKeyDown={(event) => event.stopPropagation()}>
       <header><p className="eyebrow">Local project action</p><h2 id="prompt-title">{config.title}</h2>{config.description && <p>{config.description}</p>}</header>
       <label>{config.label}{config.options ? <select autoFocus value={value} onChange={(event) => setValue(event.target.value)}>{config.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <input autoFocus value={value} onChange={(event) => setValue(event.target.value)} />}</label>
-      {config.requiredValue !== undefined && <small>Enter the exact Line ID to enable deletion.</small>}
+      {config.requiredValue !== undefined && <small>Enter it exactly to continue.</small>}
       <div className="prompt-actions"><button type="button" onClick={() => onFinish(null)}>Cancel</button><button type="submit" className={config.danger ? "danger" : "primary"} disabled={!valid}>{config.confirmLabel ?? "Continue"}</button></div>
     </form>
   </ModalDialog>;
@@ -506,7 +510,9 @@ function PreferencesDialog({ appearance, update, autoSync, onAppearance, onClose
   </section></ModalDialog>;
 }
 
-function Navigator({ snapshot, selectedConversationId, open, onConversation, onScene, onProjectSettings, onClose }: { snapshot: ProjectSnapshot; selectedConversationId: string | null; open: boolean; onConversation(id: string): void; onScene(id: string): void; onProjectSettings(): void; onClose(): void }) {
+interface StoryboardNavigation { focus: StoryboardFocus; onFocus(focus: StoryboardFocus): void; }
+
+function Navigator({ snapshot, selectedConversationId, storyboard, open, onConversation, onScene, onProjectSettings, onClose }: { snapshot: ProjectSnapshot; selectedConversationId: string | null; storyboard: StoryboardNavigation | null; open: boolean; onConversation(id: string): void; onScene(id: string): void; onProjectSettings(): void; onClose(): void }) {
   const [collapsedLevels, setCollapsedLevels] = useState<Set<string>>(() => new Set());
   const scenesByLevel = useMemo(() => {
     const index = new Map<string | null, SceneRecord[]>();
@@ -527,14 +533,14 @@ function Navigator({ snapshot, selectedConversationId, open, onConversation, onS
     <button type="button" className="project-name" onClick={onProjectSettings} title="Edit project settings"><i aria-hidden="true" /><span>{snapshot.project.name}</span><small>Settings…</small></button>
     {snapshot.levels.map((level) => { const expanded = !collapsedLevels.has(level.id); return <div className="tree-level" key={level.id}>
       <button type="button" className="tree-heading level" aria-expanded={expanded} onClick={() => toggleLevel(level.id)}><span className="disclosure" aria-hidden="true">⌄</span>{level.name}</button>
-      {expanded && (scenesByLevel.get(level.id) ?? []).map((scene) => <SceneTree key={scene.id} sceneId={scene.id} snapshot={snapshot} selected={selectedConversationId} onConversation={onConversation} onScene={onScene} />)}
+      {expanded && (scenesByLevel.get(level.id) ?? []).map((scene) => <SceneTree key={scene.id} sceneId={scene.id} snapshot={snapshot} selected={selectedConversationId} storyboard={storyboard} onConversation={onConversation} onScene={onScene} />)}
     </div>; })}
-    {(scenesByLevel.get(null) ?? []).map((scene) => <SceneTree key={scene.id} sceneId={scene.id} snapshot={snapshot} selected={selectedConversationId} onConversation={onConversation} onScene={onScene} />)}
+    {(scenesByLevel.get(null) ?? []).map((scene) => <SceneTree key={scene.id} sceneId={scene.id} snapshot={snapshot} selected={selectedConversationId} storyboard={storyboard} onConversation={onConversation} onScene={onScene} />)}
     {snapshot.scenes.length === 0 && <div className="panel-empty">No scenes yet.<br />Create the first beat from Beat map.</div>}
   </nav>;
 }
 
-function SceneTree({ sceneId, snapshot, selected, onConversation, onScene }: { sceneId: string; snapshot: ProjectSnapshot; selected: string | null; onConversation(id: string): void; onScene(id: string): void }) {
+function SceneTree({ sceneId, snapshot, selected, storyboard, onConversation, onScene }: { sceneId: string; snapshot: ProjectSnapshot; selected: string | null; storyboard: StoryboardNavigation | null; onConversation(id: string): void; onScene(id: string): void }) {
   const [expanded, setExpanded] = useState(true);
   const scene = snapshot.scenes.find((candidate) => candidate.id === sceneId);
   if (!scene) return null;
@@ -542,9 +548,10 @@ function SceneTree({ sceneId, snapshot, selected, onConversation, onScene }: { s
   for (const conversation of snapshot.conversations) if (conversation.sceneId === scene.id) conversations.push(conversation);
   return <div className="tree-scene"><div className="tree-scene-row">
     <button type="button" className="tree-disclosure" aria-label={`${expanded ? "Collapse" : "Expand"} ${scene.name}`} aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}><span aria-hidden="true">⌄</span></button>
-    <button type="button" className="tree-heading scene" aria-label={`Open ${scene.name} in Beat map`} onClick={() => onScene(scene.id)}><span>{scene.name}</span><small>{scene.beatRef}</small></button>
+    <button type="button" className={`tree-heading scene ${storyboard?.focus.sceneId === scene.id && storyboard.focus.part === null ? "active" : ""}`} aria-label={`Open ${scene.name} in ${storyboard ? "Storyboard" : "Beat map"}`} onClick={() => { if (storyboard) storyboard.onFocus({ sceneId: scene.id, part: null }); else onScene(scene.id); }}><span>{scene.name}</span><small>{scene.beatRef}</small></button>
   </div>
-    {expanded && conversations.map((conversation) => <button type="button" key={conversation.id} className={`tree-conversation ${selected === conversation.id ? "active" : ""}`} aria-current={selected === conversation.id ? "page" : undefined} onClick={() => onConversation(conversation.id)}><span>↳</span>{conversation.title}<em>v{conversation.version}</em></button>)}
+    {expanded && storyboard && storyboardParts((snapshot.storyboard ?? []).filter((item) => item.sceneId === scene.id)).map((part) => { const active = storyboard.focus.sceneId === scene.id && storyboard.focus.part === part.name; return <button type="button" key={part.name} className={`tree-conversation ${active ? "active" : ""}`} aria-current={active ? "page" : undefined} onClick={() => storyboard.onFocus({ sceneId: scene.id, part: part.name })}><span>↳</span>{part.name || "Shots"}<em>{part.items.length}</em></button>; })}
+    {expanded && !storyboard && conversations.map((conversation) => <button type="button" key={conversation.id} className={`tree-conversation ${selected === conversation.id ? "active" : ""}`} aria-current={selected === conversation.id ? "page" : undefined} onClick={() => onConversation(conversation.id)}><span>↳</span>{conversation.title}<em>v{conversation.version}</em></button>)}
   </div>;
 }
 
@@ -1000,8 +1007,12 @@ function Variables({ snapshot, refresh }: { snapshot: ProjectSnapshot; refresh()
 }
 
 function Validation({ report, onJump }: { report: ValidationReport; onJump(issue: ValidationIssue): Promise<void> }) {
-  const [severity, setSeverity] = useState<"all" | "error" | "warning">("all"); const issues = report.issues.filter((issue) => severity === "all" || issue.severity === severity);
-  return <div className="validation"><header><div><p className="eyebrow">Preflight</p><h2>{report.valid ? "Ready to export" : `${report.errors} errors need attention`}</h2></div><div className="segmented"><button type="button" className={severity === "all" ? "active" : ""} onClick={() => setSeverity("all")}>All {report.issues.length}</button><button type="button" className={severity === "error" ? "active" : ""} onClick={() => setSeverity("error")}>Errors {report.errors}</button><button type="button" className={severity === "warning" ? "active" : ""} onClick={() => setSeverity("warning")}>Warnings {report.warnings}</button></div></header><div className="issue-list">{issues.map((issue) => <button type="button" key={validationIssueKey(issue)} onClick={() => void onJump(issue)}><span className={`severity ${issue.severity}`}>{issue.severity === "error" ? "!" : "△"}</span><div><code>{issue.code}</code><p>{issue.message}</p><small>{[issue.lineId, issue.language].filter(Boolean).join(" · ")}</small></div><em>Jump →</em></button>)}</div></div>;
+  const [shown, setShown] = useState<"error" | "warning" | "translate">(report.valid ? "warning" : "error");
+  const groupOf = (issue: ValidationIssue) => isTranslationGap(issue) ? "translate" as const : issue.severity;
+  const count = (group: typeof shown) => report.issues.filter((issue) => groupOf(issue) === group).length;
+  const issues = report.issues.filter((issue) => groupOf(issue) === shown);
+  const groups = [["error", "Errors"], ["warning", "Warnings"], ["translate", "To translate"]] as const;
+  return <div className="validation"><header><div><p className="eyebrow">Preflight</p><h2>{report.valid ? "Ready to export" : `${report.errors} ${report.errors === 1 ? "error needs" : "errors need"} attention`}</h2></div><div className="segmented">{groups.map(([group, name]) => <button type="button" key={group} className={shown === group ? "active" : ""} onClick={() => setShown(group)}>{name} {count(group)}</button>)}</div></header><div className="issue-list">{issues.length === 0 && <p className="workspace-empty">Nothing here.</p>}{issues.map((issue) => <button type="button" key={validationIssueKey(issue)} onClick={() => void onJump(issue)}><span className={`severity ${issue.severity}`}>{issue.severity === "error" ? "!" : "△"}</span><div><code>{issue.code}</code><p>{issue.message}</p><small>{[issue.lineId, issue.language].filter(Boolean).join(" · ")}</small></div><em>Jump →</em></button>)}</div></div>;
 }
 
 function Review({ refresh }: { refresh(): Promise<void> }) {
@@ -1064,6 +1075,7 @@ function Production({ snapshot, validation, request, onRequestHandled }: { snaps
       project: "Project JSON", "pixel-single": "Unity database", "pixel-partitioned": "Partitioned Unity databases", voice: "Voice package", screenplay: "Screenplay",
       "game-json": "Localization JSON", "game-csv": "Localization CSV", "unity-localization": "Unity Localization table", godot: "Godot localization table",
       "unreal-string-table": "Unreal String Tables", "yarn-spinner": "Yarn Spinner strings", gettext: "gettext catalogs", "xliff-2.0": "XLIFF package",
+      storyboard: "Storyboard cut list", "storyboard-sheets": "Storyboard sheets",
     };
     setFeedback({ status: "working", title: `Exporting ${labels[kind]}…`, detail: "Writing files on this Mac.", paths: [] });
     try {
@@ -1094,7 +1106,7 @@ function Production({ snapshot, validation, request, onRequestHandled }: { snaps
         <div className="voice-export-summary"><div><strong>{voiceSelection.selected.length}</strong><span>lines</span></div><div><strong>{voiceSelection.words}</strong><span>words</span></div><div><strong>{(voiceSelection.words / 150).toFixed(1)}</strong><span>est. minutes</span></div><div className="voice-export-action"><small>{voicePreset === "ready" ? "Polished-or-later text with no recording or a required rework." : voicePreset === "pickups" ? "Polished-or-later text marked for recording rework." : "Every authored line, including drafts."}</small><button type="button" className="primary" disabled={feedback?.status === "working" || voiceSelection.selected.length === 0 || voiceSelection.missing.length > 0} onClick={() => void run("voice")}>Export voice package</button></div></div>
         {voiceSelection.missing.length > 0 && <div className="export-blocker voice-export-blocker" role="alert">Add {voiceLanguage.toUpperCase()} dialogue to {voiceSelection.missing.length} selected {voiceSelection.missing.length === 1 ? "line" : "lines"} before exporting. Reed will not substitute another language in an actor script.</div>}
       </div><div className="voice-budget"><h4>Selected cast estimate</h4><div className="table-scroll"><table><thead><tr><th>Character</th><th>Lines</th><th>Words</th><th>Est. minutes</th></tr></thead><tbody>{snapshot.characters.map((character) => { if (voiceCharacter !== "all" && character.id !== voiceCharacter) return null; const stats = productionStats.get(character.id) ?? { lines: 0, words: 0 }; return <tr key={character.id}><td>{character.name}</td><td>{stats.lines}</td><td>{stats.words}</td><td>{(stats.words / 150).toFixed(1)}</td></tr>; })}</tbody></table></div></div></section>
-    <section className="export-section" aria-labelledby="portable-export-heading"><div className="section-heading"><div><p className="eyebrow">Portable files</p><h3 id="portable-export-heading">Plain data, story source & reading</h3></div></div>{exportRow("game-json", "Plain localization JSON", "Structured JSON dictionary", "Permanent Line IDs mapped to every configured language plus speaker, scene, context, tags, and menu text.")}{exportRow("game-csv", "Plain localization CSV", "Long-form UTF-8 CSV", "One row per Line ID and language for spreadsheets, scripts, databases, and custom engines.")}{exportRow("project", "Deterministic project JSON", "Reed JSON", "A complete graph snapshot for local Git history, inspection, archival, and Reed interchange.")}{exportRow("screenplay", "Linear screenplay", "Markdown", "A readable golden-path script in the project’s default language.")}</section>
+    <section className="export-section" aria-labelledby="portable-export-heading"><div className="section-heading"><div><p className="eyebrow">Portable files</p><h3 id="portable-export-heading">Plain data, story source & reading</h3></div></div>{exportRow("storyboard", "Storyboard cut list", "Structured JSON", "Shots and play blocks in order, with camera, length, sound, pictures, and the Line IDs spoken in each.")}{exportRow("game-json", "Plain localization JSON", "Structured JSON dictionary", "Permanent Line IDs mapped to every configured language plus speaker, scene, context, tags, and menu text.")}{exportRow("game-csv", "Plain localization CSV", "Long-form UTF-8 CSV", "One row per Line ID and language for spreadsheets, scripts, databases, and custom engines.")}{exportRow("project", "Deterministic project JSON", "Reed JSON", "A complete graph snapshot for local Git history, inspection, archival, and Reed interchange.")}{exportRow("screenplay", "Linear screenplay", "Markdown", "A readable golden-path script in the project’s default language.")}</section>
     {feedback && <div className={`export-feedback ${feedback.status}`} role={feedback.status === "error" ? "alert" : "status"} aria-live="polite"><div><strong>{feedback.title}</strong><span>{feedback.detail}</span>{feedback.paths.map((filePath) => <code key={filePath}>{filePath}</code>)}</div>{feedback.paths[0] && <button type="button" onClick={() => void window.reed.revealInFinder(feedback.paths[0] ?? "")}>Show in Finder</button>}</div>}
   </div>;
 }
@@ -1257,12 +1269,13 @@ function EditorApp() {
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]); const [projectSettingsOpen, setProjectSettingsOpen] = useState(false); const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [appearance, setAppearanceState] = useState<AppearanceState>(() => ({ preference: "system", resolved: window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" }));
   const [navigatorOpen, setNavigatorOpen] = useState(desktopPanelLayout); const [inspectorOpen, setInspectorOpen] = useState(desktopPanelLayout);
+  const [storyboardFocus, setStoryboardFocus] = useState<StoryboardFocus>({ sceneId: null, part: null });
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false); const workspaceMenuRef = useRef<HTMLDivElement>(null);
   const [workspaceMenuFocusIndex, setWorkspaceMenuFocusIndex] = useState(0); const [panelMotionInstant, setPanelMotionInstant] = useState(false);
   const workspaceMenuTriggerRef = useRef<HTMLButtonElement>(null); const workspaceMenuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const applyBootstrap = useCallback((value: EditorBootstrap) => {
-    setState(value); setGraph(null); setSelectedNodeId(null);
+    setState(value); setGraph(null); setSelectedNodeId(null); setStoryboardFocus({ sceneId: null, part: null });
     setPrimary(value.snapshot.project.defaultLanguage);
     setSecondary(value.snapshot.project.languages.find((language) => language !== value.snapshot.project.defaultLanguage) ?? value.snapshot.project.defaultLanguage);
     setConversationId(value.snapshot.conversations[0]?.id ?? null); setHomeVisible(false); setHomeMode("idle"); setNotice("Ready"); setSaveState({ status: "saved" }); setGitHubStatus(null);
@@ -1340,6 +1353,7 @@ function EditorApp() {
   const openWorkspaceMenu = (index: number) => { setWorkspaceMenuOpen(true); focusWorkspaceMenuItem(index); };
   const chooseWorkspaceFromMenu = (id: Workspace) => { workspaceMenuTriggerRef.current?.focus(); chooseWorkspace(id); };
   const jumpIssue = async (issue: ValidationIssue) => {
+    if (issue.code.startsWith("STORYBOARD_") && issue.sceneId) { setStoryboardFocus({ sceneId: issue.sceneId, part: null }); chooseWorkspace("storyboard"); return; }
     try {
       const targetConversationId = issue.conversationId ?? conversationId;
       setWorkspace("graph"); if (!desktopPanelLayout()) setNavigatorOpen(false);
@@ -1349,12 +1363,21 @@ function EditorApp() {
       if (node) { setSelectedNodeId(node.id); setInspectorOpen(true); }
     } catch (value) { setNotice(`Could not open validation issue: ${message(value)}`); }
   };
+  const openStoryboardLine = (lineId: string) => {
+    const conversation = snapshot.conversations.find((candidate) => candidate.nodes.some((node) => node.lineId === lineId));
+    const node = conversation?.nodes.find((candidate) => candidate.lineId === lineId);
+    if (!conversation || !node) return;
+    chooseConversation(conversation.id); setSelectedNodeId(node.id); setInspectorOpen(true);
+  };
+  const toTranslate = state.validation.issues.filter(isTranslationGap).length;
+  const sceneWithStoryboard = snapshot.scenes.find((scene) => scene.id === storyboardFocus.sceneId) ?? snapshot.scenes.find((scene) => snapshot.storyboard?.some((item) => item.sceneId === scene.id)) ?? snapshot.scenes[0] ?? null;
+  const shownStoryboard: StoryboardFocus = { sceneId: sceneWithStoryboard?.id ?? null, part: storyboardFocus.sceneId === sceneWithStoryboard?.id ? storyboardFocus.part : null };
   const doSearch = async () => { setResults(search.trim() ? await window.reed.findLines({ query: search }) : []); };
   return <div className={`app-shell ${navigatorOpen ? "navigator-open" : "navigator-closed"} ${inspectorOpen ? "inspector-open" : "inspector-closed"} ${panelMotionInstant ? "panel-motion-instant" : ""}`}>
     <header className="command-bar">
       <button type="button" className="brand" aria-label="Show project home" title="Project Home (⇧⌘H)" onClick={() => { setHomeVisible(true); setHomeMode("idle"); void window.reed.getRecentProjects().then(setRecentProjects); }}><img src={reedLogo} alt="" /><b>Reed</b><i /><em>{snapshot.project.name}</em></button>
       <div className="workspace-navigation">
-        <div className="workspace-tabs" aria-label="Authoring workspaces">{primaryWorkspaces.map((item) => <button type="button" key={item.id} className={workspace === item.id ? "active" : ""} aria-current={workspace === item.id ? "page" : undefined} onClick={() => chooseWorkspace(item.id)}><WorkspaceIcon workspace={item.id} /><span>{item.label}</span><kbd>⌘{item.key}</kbd></button>)}</div>
+        <div className="workspace-tabs" aria-label="Authoring workspaces">{primaryWorkspaces.map((item) => <button type="button" key={item.id} className={workspace === item.id ? "active" : ""} aria-current={workspace === item.id ? "page" : undefined} onClick={() => chooseWorkspace(item.id)}><WorkspaceIcon workspace={item.id} /><span>{item.label}</span>{item.key && <kbd>⌘{item.key}</kbd>}</button>)}</div>
         <div className="workspace-more" ref={workspaceMenuRef}>
           <button type="button" ref={workspaceMenuTriggerRef} className={`workspace-more-trigger ${secondaryWorkspaceGroups.some((group) => group.items.some((item) => item.id === workspace)) ? "active" : ""}`} aria-haspopup="menu" aria-controls="workspace-more-menu" aria-expanded={workspaceMenuOpen} aria-label="More workspaces" onClick={() => { if (workspaceMenuOpen) setWorkspaceMenuOpen(false); else { setWorkspaceMenuFocusIndex(secondaryWorkspaceIndex.get(workspace) ?? 0); setWorkspaceMenuOpen(true); } }} onKeyDown={(event) => { if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); openWorkspaceMenu(event.key === "ArrowUp" ? secondaryWorkspaces.length - 1 : 0); } }}>More<span aria-hidden="true">⌄</span></button>
           <div id="workspace-more-menu" className="workspace-menu" role="menu" aria-label="More workspaces" hidden={!workspaceMenuOpen}>
@@ -1365,12 +1388,12 @@ function EditorApp() {
       <div className="command-actions"><div className="search"><span>⌕</span><input ref={searchInputRef} value={search} aria-label="Search dialogue" placeholder="Text, Line ID, tag…" onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void doSearch(); }} />{results.length > 0 && <div className="search-results">{results.map((result) => <button type="button" key={`${result.lineId}-${result.language}`} onClick={() => { chooseConversation(result.conversationId); setResults([]); }}>{result.text}<small>{result.lineId} · {result.language}</small></button>)}</div>}</div><SaveIndicator state={saveState} autoSync={autoSyncState} project={snapshot.project} github={githubStatus} onGitHub={setGitHubStatus} onOpenHistory={() => chooseWorkspace("history")} onProjectChanged={refresh} /><button type="button" className="export-button" onClick={() => chooseWorkspace("production")}>Export</button></div>
     </header>
     {!navigatorOpen && (desktopPanelLayout() || !inspectorOpen) && <button type="button" className="panel-restore project" aria-controls="project-navigator" aria-expanded="false" aria-label="Open project navigator" title="Open Project navigator (⌘K)" onClick={() => { setNavigatorOpen(true); if (!desktopPanelLayout()) setInspectorOpen(false); }}>Project<kbd>⌘K</kbd></button>}
-    {(workspace === "graph" || workspace === "translation") && graph && !inspectorOpen && (desktopPanelLayout() || !navigatorOpen) && <button type="button" className="panel-restore panel-restore-inspector" aria-controls="line-inspector" aria-expanded="false" aria-label="Open line inspector" title="Open Inspector" onClick={() => { setInspectorOpen(true); if (!desktopPanelLayout()) setNavigatorOpen(false); }}>Inspector</button>}
-    <Navigator snapshot={snapshot} selectedConversationId={conversationId} open={navigatorOpen} onConversation={chooseConversation} onScene={() => chooseWorkspace("beats")} onProjectSettings={() => setProjectSettingsOpen(true)} onClose={() => setNavigatorOpen(false)} />
-    <main className="workspace">{workspace === "graph" && <GraphWorkspace graph={graph} snapshot={snapshot} selectedNodeId={selectedNodeId} onSelect={selectNode} onMutated={refresh} primary={primary} secondary={secondary} />}{workspace === "beats" && <BeatMap snapshot={snapshot} onConversation={chooseConversation} refresh={refresh} />}{workspace === "playtest" && <Playtest graph={graph} snapshot={snapshot} language={primary} />}{workspace === "translation" && <Translation graph={graph} snapshot={snapshot} primary={primary} secondary={secondary} onSelect={selectNode} />}{workspace === "characters" && <Characters snapshot={snapshot} refresh={refresh} />}{workspace === "variables" && <Variables snapshot={snapshot} refresh={refresh} />}{workspace === "validation" && <Validation report={state.validation} onJump={jumpIssue} />}{workspace === "review" && <Review refresh={refresh} />}{workspace === "production" && <Production snapshot={snapshot} validation={state.validation} request={exportRequest} onRequestHandled={() => setExportRequest(null)} />}{workspace === "history" && <ProjectHistory project={snapshot.project} github={githubStatus} onGitHub={setGitHubStatus} onProjectSettings={() => setProjectSettingsOpen(true)} onRestored={refresh} />}{workspace === "read" && <ReadView snapshot={snapshot} />}</main>
+    {(((workspace === "graph" || workspace === "translation") && graph) || workspace === "storyboard") && !inspectorOpen && (desktopPanelLayout() || !navigatorOpen) && <button type="button" className="panel-restore panel-restore-inspector" aria-controls="line-inspector" aria-expanded="false" aria-label="Open inspector" title="Open Inspector" onClick={() => { setInspectorOpen(true); if (!desktopPanelLayout()) setNavigatorOpen(false); }}>Inspector</button>}
+    <Navigator snapshot={snapshot} selectedConversationId={conversationId} storyboard={workspace === "storyboard" ? { focus: shownStoryboard, onFocus: setStoryboardFocus } : null} open={navigatorOpen} onConversation={chooseConversation} onScene={() => chooseWorkspace("beats")} onProjectSettings={() => setProjectSettingsOpen(true)} onClose={() => setNavigatorOpen(false)} />
+    {workspace === "storyboard" ? <StoryboardWorkspace key={sceneWithStoryboard?.id ?? "none"} snapshot={snapshot} root={state.root} scene={sceneWithStoryboard} focus={shownStoryboard} language={primary} reference={secondary} prompt={prompt} refresh={refresh} inspectorOpen={inspectorOpen} onInspector={setInspectorOpen} onFocus={setStoryboardFocus} onOpenLine={openStoryboardLine} /> : <main className="workspace">{workspace === "graph" && <GraphWorkspace graph={graph} snapshot={snapshot} selectedNodeId={selectedNodeId} onSelect={selectNode} onMutated={refresh} primary={primary} secondary={secondary} />}{workspace === "beats" && <BeatMap snapshot={snapshot} onConversation={chooseConversation} refresh={refresh} />}{workspace === "playtest" && <Playtest graph={graph} snapshot={snapshot} language={primary} />}{workspace === "translation" && <Translation graph={graph} snapshot={snapshot} primary={primary} secondary={secondary} onSelect={selectNode} />}{workspace === "characters" && <Characters snapshot={snapshot} refresh={refresh} />}{workspace === "variables" && <Variables snapshot={snapshot} refresh={refresh} />}{workspace === "validation" && <Validation report={state.validation} onJump={jumpIssue} />}{workspace === "review" && <Review refresh={refresh} />}{workspace === "production" && <Production snapshot={snapshot} validation={state.validation} request={exportRequest} onRequestHandled={() => setExportRequest(null)} />}{workspace === "history" && <ProjectHistory project={snapshot.project} github={githubStatus} onGitHub={setGitHubStatus} onProjectSettings={() => setProjectSettingsOpen(true)} onRestored={refresh} />}{workspace === "read" && <ReadView snapshot={snapshot} />}</main>}
     {(workspace === "graph" || workspace === "translation") && graph && <Inspector graph={graph} node={selectedNode} primary={primary} secondary={secondary} languages={snapshot.project.languages} characters={snapshot.characters} open={inspectorOpen} onMutated={refresh} onDirty={() => setSaveState({ status: "dirty" })} onClose={() => setInspectorOpen(false)} />}
     {(navigatorOpen || inspectorOpen) && <button type="button" className="panel-scrim" aria-label="Close open panel" onClick={() => { setNavigatorOpen(false); setInspectorOpen(false); }} />}
-    <footer className="status-bar"><span><i className={state.validation.valid ? "ok" : "bad"} />{state.validation.valid ? "Validation clear" : `${state.validation.errors} errors`}</span><span>{notice}</span><span title={state.root}><bdi>{state.root}</bdi></span><div className="language-switch"><select aria-label="Primary language" title="Primary language" value={primary} onChange={(event) => setPrimary(event.target.value)}>{snapshot.project.languages.map((language) => <option key={language}>{language}</option>)}</select><button type="button" aria-label="Swap primary and reference languages" title="Swap primary and reference languages" onClick={() => { setPrimary(secondary); setSecondary(primary); }}>⇄</button><select aria-label="Reference language" title="Reference language" value={secondary} onChange={(event) => setSecondary(event.target.value)}>{snapshot.project.languages.map((language) => <option key={language}>{language}</option>)}</select></div></footer>
+    <footer className="status-bar"><span><i className={state.validation.valid ? "ok" : "bad"} />{state.validation.valid ? "Validation clear" : `${state.validation.errors} ${state.validation.errors === 1 ? "error" : "errors"}`}{toTranslate > 0 && `, ${toTranslate} to translate`}</span><span>{notice}</span><span title={state.root}><bdi>{state.root}</bdi></span><div className="language-switch"><select aria-label="Primary language" title="Primary language" value={primary} onChange={(event) => setPrimary(event.target.value)}>{snapshot.project.languages.map((language) => <option key={language}>{language}</option>)}</select><button type="button" aria-label="Swap primary and reference languages" title="Swap primary and reference languages" onClick={() => { setPrimary(secondary); setSecondary(primary); }}>⇄</button><select aria-label="Reference language" title="Reference language" value={secondary} onChange={(event) => setSecondary(event.target.value)}>{snapshot.project.languages.map((language) => <option key={language}>{language}</option>)}</select></div></footer>
     {projectSettingsOpen && <ProjectSettingsDialog state={state} onClose={() => setProjectSettingsOpen(false)} onSaved={async () => { await refresh(); setRecentProjects(await window.reed.getRecentProjects()); }} />}
     {preferencesOpen && <PreferencesDialog appearance={appearance} update={updateState} autoSync={autoSyncState} onAppearance={chooseAppearance} onClose={() => setPreferencesOpen(false)} />}<UpdateBanner update={updateState} onOpen={() => setPreferencesOpen(true)} />
   </div>;

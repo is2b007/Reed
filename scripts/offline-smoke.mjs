@@ -59,7 +59,7 @@ try {
   });
   await client.connect(transport);
   const tools = await client.listTools();
-  const requiredTools = ["import_conversation_json", "export_pixelcrushers", "export_game_data", "update_project", "update_scene", "update_conversation", "declare_variable", "list_variables"];
+  const requiredTools = ["import_conversation_json", "export_pixelcrushers", "export_game_data", "update_project", "update_scene", "update_conversation", "declare_variable", "list_variables", "get_storyboard", "add_storyboard_item", "import_storyboard_json", "export_storyboard"];
   if (requiredTools.some((name) => !tools.tools.some((tool) => tool.name === name))) throw new Error("MCP tool surface is incomplete");
   const mcpScenes = await client.callTool({ name: "list_scenes", arguments: {} });
   const mcpScenePayload = JSON.parse(mcpScenes.content.find((item) => item.type === "text")?.text ?? "{}");

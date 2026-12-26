@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AppearanceState, AutoSyncState, MenuCommand, MutationName, ReedDesktopApi, SaveStateEvent, UpdateState } from "./contract.js";
 
 const saveListeners = new Set<(event: SaveStateEvent) => void>();
@@ -29,6 +29,10 @@ const api: ReedDesktopApi = {
   },
   validate: () => ipcRenderer.invoke("reed:validate"),
   findLines: (filters) => ipcRenderer.invoke("reed:find", filters),
+  getStoryboardPicture: (relativePath) => ipcRenderer.invoke("reed:storyboard-picture", relativePath) as Promise<string>,
+  takeInStoryboardDrawings: () => ipcRenderer.invoke("reed:storyboard-drawings"),
+  chooseStoryboardPicture: () => ipcRenderer.invoke("reed:choose-storyboard-picture") as Promise<string | null>,
+  getDroppedFilePath: (file) => webUtils.getPathForFile(file),
   getReviewDiff: () => ipcRenderer.invoke("reed:review-diff"),
   export: (kind, options) => ipcRenderer.invoke("reed:export", kind, options),
   getProjectGitStatus: () => ipcRenderer.invoke("reed:git-status"),

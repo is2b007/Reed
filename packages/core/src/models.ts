@@ -1,6 +1,8 @@
 import type {
   MutationRecord,
   NodeKind,
+  StoryboardItemKind,
+  StoryboardPictureSlot,
   TextStatus,
   VerificationStatus,
   VoiceStatus,
@@ -136,6 +138,34 @@ export interface VariableRecord {
   updatedAt: string;
 }
 
+/** One card of a scene's storyboard: a shot that is watched, or a play block that is played. */
+export interface StoryboardItemRecord {
+  id: string;
+  projectId: string;
+  sceneId: string;
+  kind: StoryboardItemKind;
+  position: number;
+  part: string;
+  label: string;
+  title: string;
+  description: string;
+  camera: string;
+  lensMm: number | null;
+  gameView: boolean;
+  /** Null means it takes no time of its own. For a play block this is an estimate. */
+  seconds: number | null;
+  sound: string;
+  startsWhen: string;
+  endsWhen: string;
+  lineIds: string[];
+  /** Pictures are files inside the project, relative to its root. */
+  picturePath: string | null;
+  drawingPath: string | null;
+  shownPicture: StoryboardPictureSlot;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DatabasePartitionRecord {
   id: string;
   projectId: string;
@@ -205,6 +235,8 @@ export interface ProjectSnapshot {
   variables: VariableRecord[];
   partitions: DatabasePartitionRecord[];
   reviewSnapshots: ReviewSnapshotRecord[];
+  /** Absent while no scene has a storyboard, and in exports written before storyboards existed. */
+  storyboard?: StoryboardItemRecord[];
   /** Highest numeric entry ID ever issued per conversation, including deleted nodes. */
   allocations?: {
     entryNumericIds: Record<string, number>;

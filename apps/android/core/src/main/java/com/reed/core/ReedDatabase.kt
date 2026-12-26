@@ -207,6 +207,7 @@ internal class ReedDatabase(context: Context, name: String = "reed.sqlite") :
                 PRIMARY KEY(project_id, scope)
             )"""
         )
+        createStoryboards(db)
         db.execSQL("CREATE INDEX idx_conversations_scene ON conversations(scene_id)")
         db.execSQL("CREATE INDEX idx_nodes_conversation ON nodes(conversation_id)")
         db.execSQL("CREATE INDEX idx_nodes_line ON nodes(project_id, line_id)")
@@ -214,10 +215,44 @@ internal class ReedDatabase(context: Context, name: String = "reed.sqlite") :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("No Android schema migration from $oldVersion to $newVersion is registered")
+        if (oldVersion < 1 || newVersion != DATABASE_VERSION) {
+            error("No Android schema migration from $oldVersion to $newVersion is registered")
+        }
+        if (oldVersion < 2) createStoryboards(db)
+    }
+
+    private fun createStoryboards(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE storyboard_items (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                part TEXT NOT NULL,
+                label TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL,
+                camera TEXT NOT NULL,
+                lens_mm REAL,
+                game_view INTEGER NOT NULL,
+                seconds REAL,
+                sound TEXT NOT NULL,
+                starts_when TEXT NOT NULL,
+                ends_when TEXT NOT NULL,
+                line_ids_json TEXT NOT NULL,
+                picture_path TEXT,
+                drawing_path TEXT,
+                shown_picture TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(scene_id, label)
+            )"""
+        )
+        db.execSQL("CREATE INDEX idx_storyboard_scene ON storyboard_items(scene_id, position, id)")
     }
 
     companion object {
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
     }
 }
