@@ -34,3 +34,16 @@ export function subtitleAt<T extends { text: string }>(lines: readonly T[], time
 export function dropPlacement(pointer: number, left: number, width: number): "before" | "after" {
   return pointer < left + width / 2 ? "before" : "after";
 }
+
+type PictureSlot = "picture" | "drawing";
+interface PicturedItem { picturePath: string | null; drawingPath: string | null; shownPicture: PictureSlot; }
+
+export function picturePath(item: PicturedItem, slot: PictureSlot): string | null {
+  return slot === "picture" ? item.picturePath : item.drawingPath;
+}
+
+/** Which of its two images a card shows: the chosen one, or the other when the chosen one is missing. */
+export function shownSlot(item: PicturedItem): PictureSlot | null {
+  const other = item.shownPicture === "picture" ? "drawing" : "picture";
+  return picturePath(item, item.shownPicture) ? item.shownPicture : picturePath(item, other) ? other : null;
+}

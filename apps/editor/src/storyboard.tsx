@@ -3,7 +3,7 @@ import type { DialogueNodeRecord, MutationResult, ProjectSnapshot, SceneRecord, 
 import { formatStoryboardSeconds, storyboardPace, type StoryboardPictureSlot } from "@reed/schema";
 import type { PromptRequest } from "./app.js";
 import type { MutationName } from "./contract.js";
-import { dropPlacement, filmPosition, filmTimeline, subtitleAt, type FilmCut } from "./storyboard-logic.js";
+import { dropPlacement, filmPosition, filmTimeline, picturePath, shownSlot, subtitleAt, type FilmCut } from "./storyboard-logic.js";
 
 export interface StoryboardFocus { sceneId: string | null; part: string | null; }
 interface StoryboardPart { name: string; items: StoryboardItemRecord[]; }
@@ -63,7 +63,8 @@ function Picture({ root, path, alt, children }: { root: string; path: string | n
 }
 
 function shownPicture(item: StoryboardItemRecord): string | null {
-  return item.shownPicture === "drawing" ? item.drawingPath ?? item.picturePath : item.picturePath ?? item.drawingPath;
+  const slot = shownSlot(item);
+  return slot && picturePath(item, slot);
 }
 
 /** Text that saves itself after a pause or when the field is left, and takes over outside changes while it is not being edited. */
@@ -92,19 +93,21 @@ function DraftField({ label, value, rows, type = "text", onSave }: { label: stri
   return <label>{label}{rows ? <textarea rows={rows} {...shared} /> : <input type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} {...shared} />}</label>;
 }
 
-function StoryboardCard({ item, root, lines, selected, dragging, dropSide, onSelect, onDragStart, onDragEnd, onDragOverCard, onDropCard, onPictureFile }: {
+function StoryboardCard({ item, root, lines, selected, dragging, dropSide, onSelect, onEnlarge, onDragStart, onDragEnd, onDragOverCard, onDropCard, onPictureFile }: {
   item: StoryboardItemRecord; root: string; lines: ScriptLine[]; selected: boolean; dragging: boolean; dropSide: "before" | "after" | null;
-  onSelect(): void; onDragStart(): void; onDragEnd(): void; onDragOverCard(side: "before" | "after"): void; onDropCard(side: "before" | "after"): void; onPictureFile(file: File): void;
+  onSelect(): void; onEnlarge(slot: StoryboardPictureSlot): void; onDragStart(): void; onDragEnd(): void; onDragOverCard(side: "before" | "after"): void; onDropCard(side: "before" | "after"): void; onPictureFile(file: File): void;
 }) {
   const [fileOver, setFileOver] = useState(false);
   const side = (event: React.DragEvent<HTMLElement>) => { const box = event.currentTarget.getBoundingClientRect(); return dropPlacement(event.clientX, box.left, box.width); };
   const hasFile = (event: React.DragEvent) => event.dataTransfer.types.includes("Files");
   const heading = item.kind === "play" ? `Play block ${item.label}, ${item.title || "no name yet"}` : `Shot ${item.label}`;
+  const slot = shownSlot(item);
   return <article className={`storyboard-card ${item.kind} ${selected ? "selected" : ""} ${dragging ? "dragging" : ""} ${fileOver ? "file-over" : ""} ${dropSide ? `drop-${dropSide}` : ""}`} draggable
     onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", item.label); onDragStart(); }} onDragEnd={onDragEnd}
     onDragOver={(event) => { event.preventDefault(); if (hasFile(event)) setFileOver(true); else onDragOverCard(side(event)); }} onDragLeave={() => setFileOver(false)}
     onDrop={(event) => { event.preventDefault(); event.stopPropagation(); setFileOver(false); const file = event.dataTransfer.files[0]; if (file) onPictureFile(file); else onDropCard(side(event)); }}>
     <button type="button" className="storyboard-open" aria-pressed={selected} aria-label={`${heading}, ${lengthLabel(item)}`} onClick={onSelect} />
+    {slot && <button type="button" className="storyboard-enlarge" title="See it larger" aria-label={`See the picture of ${item.label} larger`} onClick={() => onEnlarge(slot)} />}
     <div className="storyboard-picture"><Picture root={root} path={shownPicture(item)} alt="">{item.kind === "play"
       ? <span className="storyboard-play"><small>Play</small><strong>{item.title || "What does the player do?"}</strong><span>{item.description}</span></span>
       : <span className="storyboard-empty">No picture yet<small>Drop one here</small></span>}</Picture></div>
@@ -121,22 +124,22 @@ function StoryboardCard({ item, root, lines, selected, dragging, dropSide, onSel
   </article>;
 }
 
-function PictureSlot({ item, slot, root, onChoose, onFile, onShow, onClear }: { item: StoryboardItemRecord; slot: StoryboardPictureSlot; root: string; onChoose(): void; onFile(file: File): void; onShow(): void; onClear(): void }) {
-  const path = slot === "picture" ? item.picturePath : item.drawingPath;
+function PictureSlot({ item, slot, root, onChoose, onFile, onShow, onEnlarge, onClear }: { item: StoryboardItemRecord; slot: StoryboardPictureSlot; root: string; onChoose(): void; onFile(file: File): void; onShow(): void; onEnlarge(): void; onClear(): void }) {
+  const path = picturePath(item, slot);
   const name = slot === "picture" ? "Picture" : "Your drawing";
-  const shown = path !== null && shownPicture(item) === path && (item.shownPicture === slot || (slot === "picture" ? item.drawingPath : item.picturePath) === null);
+  const shown = shownSlot(item) === slot;
   return <div className="storyboard-slot">
-    <button type="button" className={shown ? "shown" : ""} aria-label={path ? `Show ${name.toLowerCase()} on the card` : `Choose ${name.toLowerCase()}`} onClick={path ? onShow : onChoose} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); const file = event.dataTransfer.files[0]; if (file) onFile(file); }}>
+    <button type="button" className={`${shown ? "shown" : ""} ${path ? "enlarge" : ""}`} aria-label={path ? `See ${name.toLowerCase()} larger` : `Choose ${name.toLowerCase()}`} onClick={path ? onEnlarge : onChoose} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); const file = event.dataTransfer.files[0]; if (file) onFile(file); }}>
       <Picture root={root} path={path} alt={name}><span>{slot === "picture" ? "Drop a picture here" : "Drop your drawing here"}</span></Picture>
     </button>
     <p>{name}{shown ? ", shown now" : ""}</p>
-    <div><button type="button" onClick={onChoose}>{path ? "Replace…" : "Choose…"}</button>{path && <button type="button" onClick={onClear}>Take off</button>}</div>
+    <div>{path && !shown && <button type="button" onClick={onShow}>Show on card</button>}<button type="button" onClick={onChoose}>{path ? "Replace…" : "Choose…"}</button>{path && <button type="button" onClick={onClear}>Take off</button>}</div>
   </div>;
 }
 
-function StoryboardInspector({ item, items, root, script, open, error, onSave, onMove, onDelete, onPicture, onOpenLine, onNewPart, onClose }: {
+function StoryboardInspector({ item, items, root, script, open, error, onSave, onMove, onDelete, onPicture, onEnlarge, onOpenLine, onNewPart, onClose }: {
   item: StoryboardItemRecord | null; items: StoryboardItemRecord[]; root: string; script: Map<string, ScriptLine>; open: boolean; error: string;
-  onSave(changes: ItemChanges): void; onMove(direction: -1 | 1): void; onDelete(): void; onPicture(slot: StoryboardPictureSlot, source: File | "choose" | null): void; onOpenLine(lineId: string): void; onNewPart(): void; onClose(): void;
+  onSave(changes: ItemChanges): void; onMove(direction: -1 | 1): void; onDelete(): void; onPicture(slot: StoryboardPictureSlot, source: File | "choose" | null): void; onEnlarge(slot: StoryboardPictureSlot): void; onOpenLine(lineId: string): void; onNewPart(): void; onClose(): void;
 }) {
   const header = <div className="panel-title"><span>{item ? `${item.kind === "play" ? "Play block" : "Shot"} ${item.label}` : "Storyboard"}</span><button type="button" className="panel-close" aria-label="Close inspector" onClick={onClose}>×</button></div>;
   if (!item) return <aside id="line-inspector" className={`inspector ${open ? "panel-open" : ""}`}>{header}<div className="panel-empty">Select a shot or a play block to change its picture, camera, length, and lines.</div>{error && <div className="error-banner" role="alert">{error}</div>}</aside>;
@@ -153,7 +156,7 @@ function StoryboardInspector({ item, items, root, script, open, error, onSave, o
   }
   return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}>{header}
     {error && <div className="error-banner" role="alert">{error}</div>}
-    <section className="storyboard-slots">{(["picture", "drawing"] as const).map((slot) => <PictureSlot key={slot} item={item} slot={slot} root={root} onChoose={() => onPicture(slot, "choose")} onFile={(file) => onPicture(slot, file)} onShow={() => onSave({ shownPicture: slot })} onClear={() => onPicture(slot, null)} />)}</section>
+    <section className="storyboard-slots">{(["picture", "drawing"] as const).map((slot) => <PictureSlot key={slot} item={item} slot={slot} root={root} onChoose={() => onPicture(slot, "choose")} onFile={(file) => onPicture(slot, file)} onShow={() => onSave({ shownPicture: slot })} onEnlarge={() => onEnlarge(slot)} onClear={() => onPicture(slot, null)} />)}</section>
     <section key={item.id}>
       {play && <DraftField label="Name" value={item.title} onSave={(title) => onSave({ title })} />}
       <DraftField label={play ? "What the player does" : "What we see"} rows={3} value={item.description} onSave={(description) => onSave({ description })} />
@@ -193,6 +196,24 @@ function PaceBar({ items, sceneName, focusPart, onPart }: { items: StoryboardIte
       return <button type="button" key={segment.itemIds[0]} className={`${segment.kind === "play" ? "play" : "watch"} ${focusPart === null || focusPart === segment.part ? "here" : ""} ${inLongest ? `longest ${index === longest.firstSegment ? "first" : ""} ${index === longest.lastSegment ? "last" : ""}` : ""}`} style={{ flexGrow: Math.max(segment.seconds, 1) }} title={`${name}, ${segment.kind === "play" ? "played" : "watched"}, ${time}`} onClick={() => onPart(segment.part)}><b>{name}</b><span>{time}</span></button>;
     })}</div>
   </section>;
+}
+
+/** One picture as large as the window, with the words that belong to it. The arrows go on to the next shot that has a picture. */
+function LargePicture({ item, slot, items, root, lines, onShow, onClose }: { item: StoryboardItemRecord; slot: StoryboardPictureSlot; items: StoryboardItemRecord[]; root: string; lines: ScriptLine[]; onShow(item: StoryboardItemRecord, slot: StoryboardPictureSlot): void; onClose(): void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const dialog = dialogRef.current; if (dialog && !dialog.open) dialog.showModal(); return () => { if (dialog?.open) dialog.close(); }; }, []);
+  const pictured = items.filter((candidate) => shownSlot(candidate) !== null || candidate.id === item.id);
+  const position = pictured.findIndex((candidate) => candidate.id === item.id);
+  const neighbour = (step: -1 | 1) => pictured[position + step];
+  const go = (step: -1 | 1) => { const target = neighbour(step); if (target) onShow(target, shownSlot(target) ?? "picture"); };
+  const other = slot === "picture" ? "drawing" : "picture";
+  return <dialog ref={dialogRef} className="storyboard-film storyboard-large" aria-label={`Picture of ${item.label}, large`} onCancel={(event) => { event.preventDefault(); onClose(); }}
+    onKeyDown={(event) => { if (event.key === "ArrowLeft") { event.preventDefault(); go(-1); } else if (event.key === "ArrowRight") { event.preventDefault(); go(1); } else if (event.key === "Escape") event.stopPropagation(); }}>
+    <button type="button" className="storyboard-film-frame" aria-label="Close the large picture" onClick={onClose}><Picture root={root} path={picturePath(item, slot)} alt={item.description} /></button>
+    <footer><button type="button" aria-label="Previous picture" disabled={!neighbour(-1)} onClick={() => go(-1)}>←</button><button type="button" aria-label="Next picture" disabled={!neighbour(1)} onClick={() => go(1)}>→</button>
+      <strong>{item.label}</strong><p>{item.kind === "play" && item.title ? `${item.title}. ` : ""}{item.description}{lines.map((line) => <q key={line.node.lineId}><b>{line.speaker}</b> {line.text}</q>)}</p>
+      {picturePath(item, other) && <button type="button" onClick={() => onShow(item, other)}>{other === "drawing" ? "Your drawing" : "Picture"}</button>}<button type="button" onClick={onClose}>Close</button></footer>
+  </dialog>;
 }
 
 function FilmPlayer({ items, root, title, script, onClose }: { items: StoryboardItemRecord[]; root: string; title: string; script: Map<string, ScriptLine>; onClose(): void }) {
@@ -243,6 +264,7 @@ export function StoryboardWorkspace({ snapshot, root, scene, focus, language, pr
   const [error, setError] = useState("");
   const [printed, setPrinted] = useState<string | null>(null);
   const [filming, setFilming] = useState(false);
+  const [enlarged, setEnlarged] = useState<{ id: string; slot: StoryboardPictureSlot } | null>(null);
   const [arrived, setArrived] = useState("");
   const [fetching, setFetching] = useState(false);
   const [dragged, setDragged] = useState<string | null>(null);
@@ -308,6 +330,9 @@ export function StoryboardWorkspace({ snapshot, root, scene, focus, language, pr
     const latest = current.storyboard?.find((candidate) => candidate.id === item.id);
     return latest !== undefined && (changes.lineIds === undefined || latest.lineIds.join() === item.lineIds.join());
   });
+  const large = enlarged && items.find((item) => item.id === enlarged.id);
+  const enlarge = (item: StoryboardItemRecord, slot: StoryboardPictureSlot) => { setSelectedId(item.id); setEnlarged({ id: item.id, slot }); };
+  const linesOf = (item: StoryboardItemRecord) => item.lineIds.flatMap((lineId) => script.get(lineId) ?? []);
   const select = (id: string) => { setSelectedId(id); onInspector(true); };
   const add = async (kind: "shot" | "play") => {
     const position = selected ? items.indexOf(selected) : -1;
@@ -355,11 +380,12 @@ export function StoryboardWorkspace({ snapshot, root, scene, focus, language, pr
     {error && !inspectorOpen && <div className="error-banner" role="alert">{error}</div>}
     <div className="storyboard-strip">{items.length === 0 && <div className="workspace-empty">No shots yet. Add a shot for what the player watches, and a play block for what the player does.</div>}
       {visibleParts.map((part) => { const index = parts.indexOf(part); return <section key={part.name} aria-label={part.name || "Shots"}>{focusedPart === null && (parts.length > 1 || part.name) && <header className="storyboard-part"><h3>{part.name || "Shots"}</h3><button type="button" onClick={() => void renamePart(part.name)}>Rename</button><button type="button" aria-label={`Move ${part.name || "Shots"} earlier`} disabled={index === 0} onClick={() => movePart(index, -1)}>↑</button><button type="button" aria-label={`Move ${part.name || "Shots"} later`} disabled={index === parts.length - 1} onClick={() => movePart(index, 1)}>↓</button></header>}
-        <div className="storyboard-grid">{part.items.map((item) => <StoryboardCard key={item.id} item={item} root={root} lines={item.lineIds.flatMap((lineId) => script.get(lineId) ?? [])} selected={selected?.id === item.id} dragging={dragged === item.id} dropSide={dragged && dragged !== item.id && dropTarget?.id === item.id ? dropTarget.side : null}
-          onSelect={() => select(item.id)} onDragStart={() => setDragged(item.id)} onDragEnd={() => { setDragged(null); setDropTarget(null); }} onDragOverCard={(side) => { if (dropTarget?.id !== item.id || dropTarget.side !== side) setDropTarget({ id: item.id, side }); }}
+        <div className="storyboard-grid">{part.items.map((item) => <StoryboardCard key={item.id} item={item} root={root} lines={linesOf(item)} selected={selected?.id === item.id} dragging={dragged === item.id} dropSide={dragged && dragged !== item.id && dropTarget?.id === item.id ? dropTarget.side : null}
+          onSelect={() => select(item.id)} onEnlarge={(slot) => enlarge(item, slot)} onDragStart={() => setDragged(item.id)} onDragEnd={() => { setDragged(null); setDropTarget(null); }} onDragOverCard={(side) => { if (dropTarget?.id !== item.id || dropTarget.side !== side) setDropTarget({ id: item.id, side }); }}
           onDropCard={(side) => { if (dragged) place(dragged, item, side); setDragged(null); setDropTarget(null); }} onPictureFile={(file) => { setSelectedId(item.id); void setPicture(item, "picture", file); }} />)}</div></section>; })}</div>
     {items.length > 0 && <PaceBar items={items} sceneName={scene.name} focusPart={focusedPart} onPart={(part) => onFocus({ sceneId: scene.id, part: focusedPart === part ? null : part })} />}
   </main>
-    <StoryboardInspector item={selected} items={items} root={root} script={script} open={inspectorOpen} error={error} onSave={(changes) => { if (selected) saveItem(selected, changes); }} onMove={(direction) => { if (selected) step(selected, direction); }} onDelete={() => { if (selected) void remove(selected); }} onPicture={(slot, source) => { if (selected) void setPicture(selected, slot, source); }} onOpenLine={onOpenLine} onNewPart={() => { if (selected) void newPart(selected); }} onClose={() => onInspector(false)} />
+    <StoryboardInspector item={selected} items={items} root={root} script={script} open={inspectorOpen} error={error} onSave={(changes) => { if (selected) saveItem(selected, changes); }} onMove={(direction) => { if (selected) step(selected, direction); }} onDelete={() => { if (selected) void remove(selected); }} onPicture={(slot, source) => { if (selected) void setPicture(selected, slot, source); }} onEnlarge={(slot) => { if (selected) enlarge(selected, slot); }} onOpenLine={onOpenLine} onNewPart={() => { if (selected) void newPart(selected); }} onClose={() => onInspector(false)} />
+    {large && enlarged && <LargePicture item={large} slot={enlarged.slot} items={visible} root={root} lines={linesOf(large)} onShow={enlarge} onClose={() => setEnlarged(null)} />}
     {filming && <FilmPlayer items={visible} root={root} title={focusedPart ?? scene.name} script={script} onClose={() => setFilming(false)} />}</>;
 }

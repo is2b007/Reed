@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropPlacement, filmPosition, filmTimeline, subtitleAt } from "./storyboard-logic.js";
+import { dropPlacement, filmPosition, filmTimeline, shownSlot, subtitleAt } from "./storyboard-logic.js";
 
 describe("storyboard film", () => {
   const cuts = filmTimeline([{ kind: "shot" as const, seconds: 8 }, { kind: "play" as const, seconds: 240 }, { kind: "shot" as const, seconds: null }, { kind: "shot" as const, seconds: 2.5 }]);
@@ -21,5 +21,13 @@ describe("storyboard film", () => {
   it("drops a card on the nearer side", () => {
     expect(dropPlacement(120, 100, 200)).toBe("before");
     expect(dropPlacement(250, 100, 200)).toBe("after");
+  });
+});
+
+describe("storyboard pictures", () => {
+  it("shows the chosen image, the other one when it is missing, and none when there is none", () => {
+    expect(shownSlot({ picturePath: "a.png", drawingPath: "b.png", shownPicture: "drawing" })).toBe("drawing");
+    expect(shownSlot({ picturePath: "a.png", drawingPath: null, shownPicture: "drawing" })).toBe("picture");
+    expect(shownSlot({ picturePath: null, drawingPath: null, shownPicture: "picture" })).toBeNull();
   });
 });
