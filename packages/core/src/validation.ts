@@ -58,7 +58,8 @@ export function validateProject(reed: ReedProject): ValidationReport {
         for (const language of project.languages) {
           if (!byLanguage.get(language)?.text.trim()) {
             issues.push({
-              code: "MISSING_TRANSLATION", severity: "error", projectId: project.id, sceneId: graph.sceneId,
+              // Only the default language has to be complete. The others are translated later and must not hide real errors.
+              code: "MISSING_TRANSLATION", severity: language === project.defaultLanguage ? "error" : "warning", projectId: project.id, sceneId: graph.sceneId,
               conversationId: graph.id, nodeId: node.id, lineId: node.lineId, language,
               message: `Line ${node.lineId} is missing ${language} text`,
             });
@@ -84,6 +85,20 @@ export function validateProject(reed: ReedProject): ValidationReport {
             });
           }
         }
+      }
+    }
+  }
+
+  const storyboard = reed.listStoryboard();
+  if (storyboard.length > 0) {
+    const lineIds = new Set((reed.db.prepare("SELECT line_id FROM dialogue_nodes").all() as Row[]).map((row) => text(row.line_id)));
+    for (const item of storyboard) {
+      for (const lineId of item.lineIds) {
+        if (lineIds.has(lineId)) continue;
+        issues.push({
+          code: "STORYBOARD_LINE_MISSING", severity: "warning", projectId: project.id, sceneId: item.sceneId, lineId,
+          message: `Storyboard ${item.kind === "play" ? "play block" : "shot"} ${item.label} uses line ${lineId}, which is no longer in the script`,
+        });
       }
     }
   }

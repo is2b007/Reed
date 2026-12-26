@@ -1,8 +1,10 @@
 import path from "node:path";
 import { atomicWriteFile } from "./atomic-write.js";
 import { ConflictError } from "./errors.js";
+import { facesField } from "./faces.js";
 import type { DialogueNodeRecord } from "./models.js";
 import type { ReedProject } from "./project.js";
+import { exportStoryboard } from "./storyboard.js";
 import { validateProject } from "./validation.js";
 
 export interface PixelCrushersField {
@@ -34,7 +36,7 @@ function field(title: string, value: string | number | boolean, kind: keyof type
   return { title, value: typeof value === "boolean" ? (value ? "True" : "False") : String(value), type, typeString };
 }
 
-function nodeFields(node: DialogueNodeRecord, languages: string[], defaultLanguage: string, options: PixelCrushersExportOptions): PixelCrushersField[] {
+function nodeFields(node: DialogueNodeRecord, languages: string[], defaultLanguage: string, faces: string, options: PixelCrushersExportOptions): PixelCrushersField[] {
   const texts = new Map(node.texts.map((entry) => [entry.language, entry]));
   const fields: PixelCrushersField[] = [
     field("Title", node.kind === "start" ? "START" : node.lineId),
@@ -55,6 +57,7 @@ function nodeFields(node: DialogueNodeRecord, languages: string[], defaultLangua
   // Dialogue System's "VoiceOverFile" entrytag format resolves audio by this field, so `AudioWait(entrytag)`
   // finds the `{LineID}.wav` files named in the voice package.
   if (node.kind === "line" || node.kind === "choice") fields.push(field("VoiceOverFile", node.lineId));
+  if (faces) fields.push(field("Faces", faces));
   for (const language of languages) {
     const value = texts.get(language);
     const dialogueTitle = options.dialogueTextFieldNames?.[language] ?? (language === defaultLanguage ? "Dialogue Text" : language);
@@ -86,6 +89,7 @@ function actorNumericMap(reed: ReedProject): Map<string, number> {
 function buildDatabase(reed: ReedProject, conversationIds: Set<string>, name: string, options: PixelCrushersExportOptions) {
   const project = reed.getProject();
   const actorIds = actorNumericMap(reed);
+  const actorNames = new Map(reed.listCharacters().map((character) => [character.id, character.name]));
   const allGraphs = reed.listConversations().map((conversation) => reed.getConversation(conversation.id));
   const numericByConversation = new Map(allGraphs.map((conversation) => [conversation.id, conversation.numericId]));
   return {
@@ -121,7 +125,7 @@ function buildDatabase(reed: ReedProject, conversationIds: Set<string>, name: st
           ...node,
           speakerCharacterId: node.speakerCharacterId ? String(actorIds.get(node.speakerCharacterId) ?? 0) : null,
           listenerCharacterId: node.listenerCharacterId ? String(actorIds.get(node.listenerCharacterId) ?? 0) : null,
-        }, project.languages, project.defaultLanguage, options),
+        }, project.languages, project.defaultLanguage, facesField(node, actorNames), options),
         conditionsString: node.conditions,
         userScript: node.userScript,
         outgoingLinks: conversation.links.filter((link) => link.originNodeId === node.id).map((link) => {
@@ -180,5 +184,6 @@ export async function exportPixelCrushers(reed: ReedProject, options: PixelCrush
   };
   const manifestPath = path.join(outputDirectory, "reed-pixelcrushers-manifest.json");
   await atomicJson(manifestPath, manifest);
-  return { outputs, manifestPath, validation: report };
+  const storyboardPath = reed.listStoryboard().length > 0 ? (await exportStoryboard(reed, { outputDirectory })).jsonPath : null;
+  return { outputs, manifestPath, storyboardPath, validation: report };
 }

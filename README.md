@@ -45,9 +45,15 @@ Reed is free and open source. If it helps your game, you can optionally support 
 
 ## Built around the way narrative work grows
 
-### Start with beats, scenes, and conversations
+### Write the scene where you see it
 
-Organize a project into levels, scenes, conversations, and beats instead of one enormous graph. Keep an external beat or design reference beside the scene, see the shape of the story in the Beats workspace, and move between structure and individual lines without losing where you are.
+The **Scene** page holds one beat of the story. Its shots and play blocks stand in order, with the picture on the left and the lines said in it on the right. Type a line under a picture, with the speaker’s name and a colon first, and Reed links it into the conversation. Switch to **Pictures** to see the same scene as a storyboard.
+
+- **Conversations** are the talks a player can have at any time. They need no picture, don’t count in the scene’s length, and say when they can happen.
+- **Not placed yet** lists the lines of a talk that no shot shows, so none is forgotten.
+- **Voices** live in the project as `voices/<language>/<Line ID>.wav`. Drop a WAV on a line to hear it there.
+- **Faces** change with a line or at a second of a shot where nobody speaks, and stay until that person’s next one.
+- **Play the scene** runs the pictures as a film. Each line lasts as long as its voice, or as long as it takes to say when there is none, and a picture waits until its lines are done.
 
 ### Write branching dialogue visually
 
@@ -124,7 +130,7 @@ The screenshots use the disposable demo project created by [`scripts/create-demo
 ## A practical writer’s workflow
 
 1. **Create the project.** Name the game, choose its writing and target languages, then add the cast and story variables.
-2. **Map the dramatic shape.** Create levels, scenes, beats, and conversations; keep design references with the scene.
+2. **Map the dramatic shape.** Add the beats in the left list, then their shots, play blocks, and conversations; keep design references with the beat.
 3. **Write the first playable pass.** Add lines and choices, connect branches, use junctions to converge them, and add conditions where state matters.
 4. **Read and play every route.** Catch awkward transitions, impossible choices, dead ends, and missing context before the dialogue reaches code.
 5. **Revise with production metadata.** Add tags, pronunciation, performance direction, statuses, and stable IDs without duplicating the prose elsewhere.

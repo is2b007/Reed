@@ -252,6 +252,47 @@ const migrations: Migration[] = [
       ALTER TABLE dialogue_nodes ADD COLUMN pronunciation TEXT NOT NULL DEFAULT '';
     `,
   },
+  {
+    version: 4,
+    name: "storyboards",
+    sql: `
+      CREATE TABLE storyboard_items (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK(kind IN ('shot', 'play')),
+        position INTEGER NOT NULL,
+        part TEXT NOT NULL DEFAULT '',
+        label TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        camera TEXT NOT NULL DEFAULT '',
+        lens_mm REAL,
+        game_view INTEGER NOT NULL DEFAULT 0 CHECK(game_view IN (0, 1)),
+        seconds REAL,
+        sound TEXT NOT NULL DEFAULT '',
+        starts_when TEXT NOT NULL DEFAULT '',
+        ends_when TEXT NOT NULL DEFAULT '',
+        line_ids_json TEXT NOT NULL DEFAULT '[]',
+        picture_path TEXT,
+        drawing_path TEXT,
+        shown_picture TEXT NOT NULL DEFAULT 'picture' CHECK(shown_picture IN ('picture', 'drawing')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(scene_id, label)
+      );
+
+      CREATE INDEX idx_storyboard_scene ON storyboard_items(scene_id, position, id);
+    `,
+  },
+  {
+    version: 5,
+    name: "faces",
+    sql: `
+      ALTER TABLE dialogue_nodes ADD COLUMN faces_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE storyboard_items ADD COLUMN faces_json TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

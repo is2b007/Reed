@@ -1,6 +1,9 @@
 import type {
+  FaceMark,
   MutationRecord,
   NodeKind,
+  StoryboardItemKind,
+  StoryboardPictureSlot,
   TextStatus,
   VerificationStatus,
   VoiceStatus,
@@ -85,6 +88,8 @@ export interface DialogueNodeRecord {
   lineStatus: TextStatus;
   voiceStatus: VoiceStatus;
   tags: string[];
+  /** Left out while empty, so projects without faces still open in older Reed versions. */
+  faces?: FaceMark[];
   isTerminal: boolean;
   x: number;
   y: number;
@@ -132,6 +137,36 @@ export interface VariableRecord {
   type: "boolean" | "number" | "text";
   initialValue: boolean | number | string;
   description: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One card of a scene's storyboard: a shot that is watched, or a play block that is played. */
+export interface StoryboardItemRecord {
+  id: string;
+  projectId: string;
+  sceneId: string;
+  kind: StoryboardItemKind;
+  position: number;
+  part: string;
+  label: string;
+  title: string;
+  description: string;
+  camera: string;
+  lensMm: number | null;
+  gameView: boolean;
+  /** Null means it takes no time of its own. For a play block this is an estimate. */
+  seconds: number | null;
+  sound: string;
+  startsWhen: string;
+  endsWhen: string;
+  lineIds: string[];
+  /** Faces that change without a word being said. Left out while empty. */
+  faces?: FaceMark[];
+  /** Pictures are files inside the project, relative to its root. */
+  picturePath: string | null;
+  drawingPath: string | null;
+  shownPicture: StoryboardPictureSlot;
   createdAt: string;
   updatedAt: string;
 }
@@ -205,6 +240,8 @@ export interface ProjectSnapshot {
   variables: VariableRecord[];
   partitions: DatabasePartitionRecord[];
   reviewSnapshots: ReviewSnapshotRecord[];
+  /** Absent while no scene has a storyboard, and in exports written before storyboards existed. */
+  storyboard?: StoryboardItemRecord[];
   /** Highest numeric entry ID ever issued per conversation, including deleted nodes. */
   allocations?: {
     entryNumericIds: Record<string, number>;

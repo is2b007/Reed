@@ -38,12 +38,13 @@ describe("export, history, and autosave regressions", () => {
   it("shows a live save state and autosaves inspector drafts on section exit", async () => {
     const source = await readFile(new URL("./app.tsx", import.meta.url), "utf8");
     const preload = await readFile(new URL("./preload.ts", import.meta.url), "utf8");
+    const fields = await readFile(new URL("./storyboard-shared.tsx", import.meta.url), "utf8");
 
     expect(source).toContain("function SaveIndicator");
     expect(source).toContain('role="status" aria-live="polite"');
-    expect(source).toContain("Saves after a short pause or when you leave this section");
-    expect(source).toContain("latestDraftRef");
-    expect(source).toContain("void onSaveRef.current(draft)");
+    expect(fields).toContain("window.setTimeout(() => commit(draft), 900)");
+    expect(fields).toContain("onBlur: () => commit(draft)");
+    expect(fields).toContain("useEffect(() => () => commit(latest.current), [commit])");
     expect(source).toContain('setSaveState({ status: "dirty" })');
     expect(preload).toContain('emitSaveState({ status: "saving" })');
     expect(preload).toContain('emitSaveState({ status: "saved"');

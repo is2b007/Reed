@@ -1,6 +1,6 @@
 export type WorkspaceShortcut =
   | "graph"
-  | "beats"
+  | "storyboard"
   | "playtest"
   | "translation"
   | "characters"
@@ -77,8 +77,8 @@ export function variableInitialValueLabel(type: "boolean" | "number" | "text", v
 }
 
 const workspaceByKey: Record<string, WorkspaceShortcut> = {
-  "1": "graph",
-  "2": "beats",
+  "1": "storyboard",
+  "2": "graph",
   "3": "playtest",
   "4": "translation",
   "5": "characters",
