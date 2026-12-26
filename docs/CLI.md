@@ -48,7 +48,7 @@ Mutation commands accept `--expected-version` where relevant. Final content requ
 
 `upsert-character`, `declare-variable`, `list-scenes`, `list-characters`, `list-variables`, `list-partitions`, `list-conversations`, `get-conversation`, `changes`, `find`, `validate`, `schema`, `review-diff`, and `approve-review` expose the shared core without raw SQL.
 
-`validate` is the CI gate: it exits nonzero when errors block export. `find` supports local full-text search and status, character, tag, language, and missing-language filters.
+`validate` is the CI gate: it exits nonzero when errors block export. Missing text is an error in the default language and a warning in every other one. `find` supports local full-text search and status, character, tag, language, and missing-language filters.
 
 ## Safety and exports
 

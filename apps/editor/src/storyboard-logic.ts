@@ -47,3 +47,17 @@ export function shownSlot(item: PicturedItem): PictureSlot | null {
   const other = item.shownPicture === "picture" ? "drawing" : "picture";
   return picturePath(item, item.shownPicture) ? item.shownPicture : picturePath(item, other) ? other : null;
 }
+
+/** A "|" in a line's text marks where a long subtitle changes to its next piece. */
+export function subtitlePieces(text: string): string[] {
+  return text.split("|").map((piece) => piece.trim()).filter(Boolean);
+}
+
+export function plainText(text: string): string {
+  return subtitlePieces(text).join(" ");
+}
+
+export function lineMatches(line: { speaker: string; text: string; conversation: string; node: { lineId: string } }, query: string): boolean {
+  const searched = [line.speaker, plainText(line.text), line.conversation, line.node.lineId].join(" ").toLocaleLowerCase();
+  return query.toLocaleLowerCase().split(/\s+/).every((word) => searched.includes(word));
+}

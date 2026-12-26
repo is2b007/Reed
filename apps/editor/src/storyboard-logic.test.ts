@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropPlacement, filmPosition, filmTimeline, shownSlot, subtitleAt } from "./storyboard-logic.js";
+import { dropPlacement, filmPosition, filmTimeline, lineMatches, plainText, shownSlot, subtitleAt, subtitlePieces } from "./storyboard-logic.js";
 
 describe("storyboard film", () => {
   const cuts = filmTimeline([{ kind: "shot" as const, seconds: 8 }, { kind: "play" as const, seconds: 240 }, { kind: "shot" as const, seconds: null }, { kind: "shot" as const, seconds: 2.5 }]);
@@ -29,5 +29,19 @@ describe("storyboard pictures", () => {
     expect(shownSlot({ picturePath: "a.png", drawingPath: "b.png", shownPicture: "drawing" })).toBe("drawing");
     expect(shownSlot({ picturePath: "a.png", drawingPath: null, shownPicture: "drawing" })).toBe("picture");
     expect(shownSlot({ picturePath: null, drawingPath: null, shownPicture: "picture" })).toBeNull();
+  });
+});
+
+describe("storyboard lines", () => {
+  it("breaks a long line into subtitles at the marks and hides the marks elsewhere", () => {
+    expect(subtitlePieces("The boat is late. | It always is.")).toEqual(["The boat is late.", "It always is."]);
+    expect(plainText("The boat is late. | It always is.")).toBe("The boat is late. It always is.");
+  });
+
+  it("finds a line by words from its text, speaker, and conversation in any order", () => {
+    const line = { speaker: "Keeper", text: "The lamp | is out.", conversation: "Harbour", node: { lineId: "demo-1" } };
+    expect(lineMatches(line, "harbour lamp")).toBe(true);
+    expect(lineMatches(line, "")).toBe(true);
+    expect(lineMatches(line, "keeper boat")).toBe(false);
   });
 });

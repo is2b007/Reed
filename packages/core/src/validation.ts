@@ -58,7 +58,8 @@ export function validateProject(reed: ReedProject): ValidationReport {
         for (const language of project.languages) {
           if (!byLanguage.get(language)?.text.trim()) {
             issues.push({
-              code: "MISSING_TRANSLATION", severity: "error", projectId: project.id, sceneId: graph.sceneId,
+              // Only the default language has to be complete. The others are translated later and must not hide real errors.
+              code: "MISSING_TRANSLATION", severity: language === project.defaultLanguage ? "error" : "warning", projectId: project.id, sceneId: graph.sceneId,
               conversationId: graph.id, nodeId: node.id, lineId: node.lineId, language,
               message: `Line ${node.lineId} is missing ${language} text`,
             });

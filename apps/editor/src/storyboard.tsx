@@ -3,7 +3,7 @@ import type { DialogueNodeRecord, MutationResult, ProjectSnapshot, SceneRecord, 
 import { formatStoryboardSeconds, storyboardPace, type StoryboardPictureSlot } from "@reed/schema";
 import type { PromptRequest } from "./app.js";
 import type { MutationName } from "./contract.js";
-import { dropPlacement, filmPosition, filmTimeline, picturePath, shownSlot, subtitleAt, type FilmCut } from "./storyboard-logic.js";
+import { dropPlacement, filmPosition, filmTimeline, lineMatches, picturePath, plainText, shownSlot, subtitleAt, subtitlePieces, type FilmCut } from "./storyboard-logic.js";
 
 export interface StoryboardFocus { sceneId: string | null; part: string | null; }
 interface StoryboardPart { name: string; items: StoryboardItemRecord[]; }
@@ -68,7 +68,7 @@ function shownPicture(item: StoryboardItemRecord): string | null {
 }
 
 /** Text that saves itself after a pause or when the field is left, and takes over outside changes while it is not being edited. */
-function DraftField({ label, value, rows, type = "text", onSave }: { label: string; value: string; rows?: number; type?: "text" | "number"; onSave(value: string): void }) {
+function DraftField({ label, value, rows, type = "text", quiet = false, placeholder, onSave }: { label: string; value: string; rows?: number; type?: "text" | "number"; quiet?: boolean; placeholder?: string; onSave(value: string): void }) {
   const [draft, setDraft] = useState(value);
   const known = useRef(value);
   const sent = useRef<string | null>(null);
@@ -89,8 +89,9 @@ function DraftField({ label, value, rows, type = "text", onSave }: { label: stri
     const timer = window.setTimeout(() => commit(draft), 900);
     return () => window.clearTimeout(timer);
   }, [commit, draft]);
-  const shared = { value: draft, onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(event.target.value), onBlur: () => commit(draft) };
-  return <label>{label}{rows ? <textarea rows={rows} {...shared} /> : <input type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} {...shared} />}</label>;
+  const shared = { value: draft, placeholder, className: quiet ? "storyboard-quiet" : undefined, "aria-label": quiet ? label : undefined, title: quiet ? label : undefined, onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(event.target.value), onBlur: () => commit(draft) };
+  const field = rows ? <textarea rows={rows} {...shared} /> : <input type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} {...shared} />;
+  return quiet ? field : <label>{label}{field}</label>;
 }
 
 function StoryboardCard({ item, root, lines, selected, dragging, dropSide, onSelect, onEnlarge, onDragStart, onDragEnd, onDragOverCard, onDropCard, onPictureFile }: {
@@ -114,7 +115,7 @@ function StoryboardCard({ item, root, lines, selected, dragging, dropSide, onSel
     <header><b>{item.label}</b><span>{item.kind === "play" ? "played, not watched" : cameraLabel(item)}</span><time>{lengthLabel(item)}</time></header>
     {item.kind === "shot" ? <>
       {item.description && <p>{item.description}</p>}
-      {lines.map((line) => <p className="storyboard-said" key={line.node.lineId}><b>{line.speaker || "No speaker"}</b>{line.text || "No text in this language"}</p>)}
+      {lines.map((line) => <p className="storyboard-said" key={line.node.lineId}><b>{line.speaker || "No speaker"}</b>{plainText(line.text) || "No text in this language"}</p>)}
       {item.lineIds.length === 0 && <p className="storyboard-silent">No words in this shot</p>}
     </> : <>
       {item.startsWhen && <p>Starts when: {item.startsWhen}</p>}
@@ -124,61 +125,119 @@ function StoryboardCard({ item, root, lines, selected, dragging, dropSide, onSel
   </article>;
 }
 
-function PictureSlot({ item, slot, root, onChoose, onFile, onShow, onEnlarge, onClear }: { item: StoryboardItemRecord; slot: StoryboardPictureSlot; root: string; onChoose(): void; onFile(file: File): void; onShow(): void; onEnlarge(): void; onClear(): void }) {
-  const path = picturePath(item, slot);
-  const name = slot === "picture" ? "Picture" : "Your drawing";
-  const shown = shownSlot(item) === slot;
-  return <div className="storyboard-slot">
-    <button type="button" className={`${shown ? "shown" : ""} ${path ? "enlarge" : ""}`} aria-label={path ? `See ${name.toLowerCase()} larger` : `Choose ${name.toLowerCase()}`} onClick={path ? onEnlarge : onChoose} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); event.stopPropagation(); const file = event.dataTransfer.files[0]; if (file) onFile(file); }}>
-      <Picture root={root} path={path} alt={name}><span>{slot === "picture" ? "Drop a picture here" : "Drop your drawing here"}</span></Picture>
-    </button>
-    <p>{name}{shown ? ", shown now" : ""}</p>
-    <div>{path && !shown && <button type="button" onClick={onShow}>Show on card</button>}<button type="button" onClick={onChoose}>{path ? "Replace…" : "Choose…"}</button>{path && <button type="button" onClick={onClear}>Take off</button>}</div>
+function useMenu() {
+  const [open, setOpen] = useState(false);
+  const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => { if (!holder.current?.contains(event.target as Node)) setOpen(false); };
+    window.addEventListener("pointerdown", outside);
+    return () => window.removeEventListener("pointerdown", outside);
+  }, [open]);
+  return { open, setOpen, holder };
+}
+
+/** Everything about a shot that is needed now and then: its picture files, its name, its place, and deleting it. */
+function ItemMenu({ item, partNames, first, last, onRename, onPart, onNewPart, onMove, onPicture, onDelete }: {
+  item: StoryboardItemRecord; partNames: string[]; first: boolean; last: boolean;
+  onRename(): void; onPart(part: string): void; onNewPart(): void; onMove(direction: -1 | 1): void; onPicture(slot: StoryboardPictureSlot, source: "choose" | null): void; onDelete(): void;
+}) {
+  const { open, setOpen, holder } = useMenu();
+  const slot = shownSlot(item);
+  const slotName = slot === "drawing" ? "drawing" : "picture";
+  const run = (action: () => void) => () => { setOpen(false); action(); };
+  return <div className="storyboard-menu" ref={holder} onKeyDown={(event) => { if (open && event.key === "Escape") { event.stopPropagation(); setOpen(false); holder.current?.querySelector("button")?.focus(); } }}>
+    <button type="button" className="storyboard-icon" aria-label={`More for ${item.label}`} aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+    {open && <div className="workspace-menu">
+      {slot && <div className="workspace-menu-section"><button type="button" onClick={run(() => onPicture(slot, "choose"))}>Replace the {slotName}…</button><button type="button" onClick={run(() => onPicture(slot, null))}>Take the {slotName} off</button></div>}
+      <div className="workspace-menu-section"><button type="button" onClick={run(onRename)}>Rename {item.label}…</button><button type="button" disabled={first} onClick={run(() => onMove(-1))}>Move earlier</button><button type="button" disabled={last} onClick={run(() => onMove(1))}>Move later</button></div>
+      <div className="workspace-menu-section"><span className="workspace-menu-label">Move to</span>{partNames.filter((name) => name !== item.part).map((name) => <button type="button" key={name} onClick={run(() => onPart(name))}>{name || "Shots"}</button>)}<button type="button" onClick={run(onNewPart)}>New part…</button></div>
+      <div className="workspace-menu-section"><button type="button" className="storyboard-delete" onClick={run(onDelete)}>Delete {item.label}…</button></div>
+    </div>}
   </div>;
 }
 
-function StoryboardInspector({ item, items, root, script, open, error, onSave, onMove, onDelete, onPicture, onEnlarge, onOpenLine, onNewPart, onClose }: {
-  item: StoryboardItemRecord | null; items: StoryboardItemRecord[]; root: string; script: Map<string, ScriptLine>; open: boolean; error: string;
-  onSave(changes: ItemChanges): void; onMove(direction: -1 | 1): void; onDelete(): void; onPicture(slot: StoryboardPictureSlot, source: File | "choose" | null): void; onEnlarge(slot: StoryboardPictureSlot): void; onOpenLine(lineId: string): void; onNewPart(): void; onClose(): void;
+/** The picture of a shot across the panel. The two names under it switch between picture and drawing, or bring in the missing one. */
+function PanelPicture({ item, root, onPicture, onShow, onEnlarge }: { item: StoryboardItemRecord; root: string; onPicture(slot: StoryboardPictureSlot, source: File | "choose"): void; onShow(slot: StoryboardPictureSlot): void; onEnlarge(slot: StoryboardPictureSlot): void }) {
+  const shown = shownSlot(item);
+  const drop = (slot: StoryboardPictureSlot) => ({
+    onDragOver: (event: React.DragEvent) => event.preventDefault(),
+    onDrop: (event: React.DragEvent) => { event.preventDefault(); event.stopPropagation(); const file = event.dataTransfer.files[0]; if (file) onPicture(slot, file); },
+  });
+  return <div className={`storyboard-panel-picture ${shown ? "" : "none"}`}>
+    <button type="button" className="storyboard-panel-image" aria-label={shown ? "See it larger" : "Choose a picture"} onClick={() => { if (shown) onEnlarge(shown); else onPicture("picture", "choose"); }} {...drop(shown ?? "picture")}>
+      <Picture root={root} path={shownPicture(item)} alt=""><span>Drop a picture here, or click to choose one</span></Picture>
+    </button>
+    <div>{(["picture", "drawing"] as const).map((slot) => { const name = slot === "picture" ? "Picture" : "Drawing"; const there = picturePath(item, slot) !== null; return !shown && slot === "picture" ? null : <button type="button" key={slot} aria-pressed={shown === slot} onClick={() => { if (there) onShow(slot); else onPicture(slot, "choose"); }} {...drop(slot)}>{there ? name : `+ ${name}`}</button>; })}</div>
+  </div>;
+}
+
+function languageName(code: string): string {
+  try { return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code; } catch { return code; }
+}
+
+function LineRow({ lineId, line, languages, open, onToggle, onText, onGraph, onRemove }: { lineId: string; line: ScriptLine | undefined; languages: string[]; open: boolean; onToggle(): void; onText(language: string, text: string, before: string): void; onGraph(): void; onRemove(): void }) {
+  const locked = line?.node.lineStatus === "final";
+  const textIn = (language: string) => line?.node.texts.find((entry) => entry.language === language)?.text ?? "";
+  return <li className={open ? "open" : ""}>
+    <button type="button" className="storyboard-line" aria-expanded={open} onClick={onToggle}><b>{line ? line.speaker || "No speaker" : "Missing line"}</b>{!open && <span>{line ? plainText(line.text) || "No text in this language" : "This line is no longer in the script."}</span>}</button>
+    {open && <div className="storyboard-line-more">
+      {line && (locked ? <><p>{plainText(line.text)}</p><p className="storyboard-hint">This line is final. Change it in Graph.</p></> : languages.map((language) => <DraftField key={language} label={languageName(language)} rows={1} value={textIn(language)} onSave={(text) => onText(language, text, textIn(language))} />))}
+      <div>{line && <button type="button" onClick={onGraph}>Show in Graph</button>}<button type="button" onClick={onRemove}>Remove from shot</button></div>
+      <code>{lineId}</code>
+    </div>}
+  </li>;
+}
+
+/** Finds a line by its words, speaker, or conversation. Lines that no shot has yet come first. */
+function LinePicker({ item, items, script, onAdd }: { item: StoryboardItemRecord; items: StoryboardItemRecord[]; script: Map<string, ScriptLine>; onAdd(lineId: string): void }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const free = [...script.values()].filter((line) => !item.lineIds.includes(line.node.lineId));
+  if (!open) return free.length > 0 ? <button type="button" className="storyboard-add-line" onClick={() => setOpen(true)}>+ Add a line</button> : null;
+  const shotOf = (lineId: string) => items.find((candidate) => candidate.lineIds.includes(lineId))?.label;
+  const found = free.filter((line) => lineMatches(line, query)).map((line) => ({ line, shot: shotOf(line.node.lineId) })).sort((left, right) => Number(left.shot !== undefined) - Number(right.shot !== undefined));
+  return <div className="storyboard-picker" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setOpen(false); } }}>
+    <div><input autoFocus type="search" aria-label="Find a line" placeholder="Find a line by its words or speaker" value={query} onChange={(event) => setQuery(event.target.value)} /><button type="button" onClick={() => { setOpen(false); setQuery(""); }}>Done</button></div>
+    <ul>{found.map(({ line, shot }) => <li key={line.node.lineId}><button type="button" onClick={() => onAdd(line.node.lineId)}><b>{line.speaker || "No speaker"}</b>{plainText(line.text) || line.node.lineId}<small>{line.conversation}{shot ? `, already in ${shot}` : ""}</small></button></li>)}</ul>
+    {found.length === 0 && <p className="storyboard-hint">No line fits.</p>}
+  </div>;
+}
+
+function StoryboardInspector({ item, items, root, script, languages, open, error, onSave, onMove, onRename, onDelete, onPicture, onEnlarge, onText, onOpenLine, onNewPart, onClose }: {
+  item: StoryboardItemRecord | null; items: StoryboardItemRecord[]; root: string; script: Map<string, ScriptLine>; languages: string[]; open: boolean; error: string;
+  onSave(changes: ItemChanges): void; onMove(direction: -1 | 1): void; onRename(): void; onDelete(): void; onPicture(slot: StoryboardPictureSlot, source: File | "choose" | null): void; onEnlarge(slot: StoryboardPictureSlot): void;
+  onText(line: ScriptLine, language: string, text: string, before: string): void; onOpenLine(lineId: string): void; onNewPart(): void; onClose(): void;
 }) {
-  const header = <div className="panel-title"><span>{item ? `${item.kind === "play" ? "Play block" : "Shot"} ${item.label}` : "Storyboard"}</span><button type="button" className="panel-close" aria-label="Close inspector" onClick={onClose}>×</button></div>;
-  if (!item) return <aside id="line-inspector" className={`inspector ${open ? "panel-open" : ""}`}>{header}<div className="panel-empty">Select a shot or a play block to change its picture, camera, length, and lines.</div>{error && <div className="error-banner" role="alert">{error}</div>}</aside>;
+  const [openLine, setOpenLine] = useState<string | null>(null);
+  const close = <button type="button" className="storyboard-icon" aria-label="Close inspector" onClick={onClose}>×</button>;
+  if (!item) return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}><header className="storyboard-panel-head"><span>Storyboard</span>{close}</header><div className="panel-empty">Select a shot or a play block to see and change it here.</div>{error && <div className="error-banner" role="alert">{error}</div>}</aside>;
   const play = item.kind === "play";
   const position = items.findIndex((candidate) => candidate.id === item.id);
   const lensValue = item.gameView ? "game" : item.lensMm === null ? "" : String(item.lensMm);
   const lenses = item.lensMm !== null && !commonLenses.includes(item.lensMm) ? [...commonLenses, item.lensMm].sort((left, right) => left - right) : commonLenses;
-  const partNames = storyboardParts(items).map((part) => part.name);
-  const available = new Map<string, ScriptLine[]>();
-  for (const line of script.values()) {
-    if (item.lineIds.includes(line.node.lineId)) continue;
-    const group = available.get(line.conversation);
-    if (group) group.push(line); else available.set(line.conversation, [line]);
-  }
-  return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}>{header}
+  const saveSeconds = (value: string) => { const seconds = value.trim() === "" ? null : Number(value); if (seconds === null || Number.isFinite(seconds)) onSave({ seconds }); };
+  return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}>
+    <header className="storyboard-panel-head"><b>{item.label}</b><span>{item.part || (play ? "Play block" : "Shot")}</span>
+      <ItemMenu item={item} partNames={storyboardParts(items).map((part) => part.name)} first={position <= 0} last={position >= items.length - 1} onRename={onRename} onPart={(part) => onSave({ part })} onNewPart={onNewPart} onMove={onMove} onPicture={onPicture} onDelete={onDelete} />{close}</header>
     {error && <div className="error-banner" role="alert">{error}</div>}
-    <section className="storyboard-slots">{(["picture", "drawing"] as const).map((slot) => <PictureSlot key={slot} item={item} slot={slot} root={root} onChoose={() => onPicture(slot, "choose")} onFile={(file) => onPicture(slot, file)} onShow={() => onSave({ shownPicture: slot })} onEnlarge={() => onEnlarge(slot)} onClear={() => onPicture(slot, null)} />)}</section>
-    <section key={item.id}>
-      {play && <DraftField label="Name" value={item.title} onSave={(title) => onSave({ title })} />}
-      <DraftField label={play ? "What the player does" : "What we see"} rows={3} value={item.description} onSave={(description) => onSave({ description })} />
-      {play ? <>
-        <DraftField label="Starts when" value={item.startsWhen} onSave={(startsWhen) => onSave({ startsWhen })} />
-        <DraftField label="Ends when" value={item.endsWhen} onSave={(endsWhen) => onSave({ endsWhen })} />
-      </> : <DraftField label="Camera" value={item.camera} onSave={(camera) => onSave({ camera })} />}
-      <div className="field-grid">
-        {!play && <label>Lens<select value={lensValue} onChange={(event) => { const value = event.target.value; onSave(value === "game" ? { gameView: true } : { gameView: false, lensMm: value ? Number(value) : null }); }}><option value="">Not chosen</option><option value="game">Game camera</option>{lenses.map((lens) => <option key={lens} value={lens}>{lens} mm</option>)}</select></label>}
-        <DraftField label={play ? "About how many seconds" : "Seconds"} type="number" value={item.seconds === null ? "" : String(item.seconds)} onSave={(value) => { const seconds = value.trim() === "" ? null : Number(value); if (seconds === null || Number.isFinite(seconds)) onSave({ seconds }); }} />
+    <PanelPicture item={item} root={root} onPicture={onPicture} onShow={(slot) => onSave({ shownPicture: slot })} onEnlarge={onEnlarge} />
+    <section className="storyboard-facts" key={item.id}>
+      {play && <DraftField quiet label="Name" placeholder="Name this play block" value={item.title} onSave={(title) => onSave({ title })} />}
+      <DraftField quiet label={play ? "What the player does" : "What we see"} placeholder={play ? "What does the player do?" : "What do we see?"} rows={1} value={item.description} onSave={(description) => onSave({ description })} />
+      <div className="storyboard-chips">
+        <span title={play ? "A guess until the scene can be played" : "Leave it empty when the shot happens at the same moment as something else"}>{play && "~"}<DraftField quiet label="Seconds" type="number" placeholder="–" value={item.seconds === null ? "" : String(item.seconds)} onSave={saveSeconds} />s</span>
+        {!play && <><select className="storyboard-quiet" aria-label="Lens" title="Lens" value={lensValue} onChange={(event) => { const value = event.target.value; onSave(value === "game" ? { gameView: true } : { gameView: false, lensMm: value ? Number(value) : null }); }}><option value="">Lens</option><option value="game">Game camera</option>{lenses.map((lens) => <option key={lens} value={lens}>{lens} mm</option>)}</select>
+          <DraftField quiet label="Camera" placeholder="Camera" value={item.camera} onSave={(camera) => onSave({ camera })} /></>}
       </div>
-      <p className="storyboard-hint">{play ? "This is a guess until the scene can be played, so Reed shows it with ~." : "Leave the seconds empty when the shot happens at the same moment as something else."}</p>
-      <DraftField label="Sound" value={item.sound} onSave={(sound) => onSave({ sound })} />
+      {play && <><div className="storyboard-fact"><span>Starts</span><DraftField quiet label="Starts when" placeholder="when…" rows={1} value={item.startsWhen} onSave={(startsWhen) => onSave({ startsWhen })} /></div>
+        <div className="storyboard-fact"><span>Ends</span><DraftField quiet label="Ends when" placeholder="when…" rows={1} value={item.endsWhen} onSave={(endsWhen) => onSave({ endsWhen })} /></div></>}
+      <div className="storyboard-fact"><span aria-hidden="true">♪</span><DraftField quiet label="Sound" placeholder="Sound" rows={1} value={item.sound} onSave={(sound) => onSave({ sound })} /></div>
     </section>
-    <section><h3>{play ? "Lines heard while playing" : "Lines said in this shot"}</h3>
-      {item.lineIds.map((lineId) => { const line = script.get(lineId); return <div className="storyboard-line" key={lineId}><code>{lineId}</code>{line ? <p><b>{line.speaker || "No speaker"}</b>{line.text || "No text in this language"}</p> : <p className="missing">This line is no longer in the script.</p>}<div>{line && <button type="button" onClick={() => onOpenLine(lineId)}>Open line</button>}<button type="button" onClick={() => onSave({ lineIds: item.lineIds.filter((candidate) => candidate !== lineId) })}>Take out</button></div></div>; })}
-      {available.size > 0 ? <select aria-label="Add a line from the script" value="" onChange={(event) => { if (event.target.value) onSave({ lineIds: [...item.lineIds, event.target.value] }); }}><option value="">+ Add a line from the script…</option>{[...available].map(([conversation, lines]) => <optgroup key={conversation} label={conversation}>{lines.map((line) => <option key={line.node.lineId} value={line.node.lineId}>{`${line.speaker ? `${line.speaker}: ` : ""}${line.text || line.node.lineId}`.slice(0, 90)}</option>)}</optgroup>)}</select> : item.lineIds.length === 0 && <p className="storyboard-hint">This scene has no lines yet. Write them in Graph.</p>}
-    </section>
-    <section key={`${item.id}-place`}><h3>Place</h3>
-      <div className="field-grid"><DraftField label="Label" value={item.label} onSave={(label) => { if (label.trim()) onSave({ label: label.trim() }); }} />
-        <label>Part<select value={item.part} onChange={(event) => { if (event.target.value === "\u001fnew") onNewPart(); else onSave({ part: event.target.value }); }}>{partNames.map((name) => <option key={name} value={name}>{name || "Shots"}</option>)}<option value={"\u001fnew"}>New part…</option></select></label></div>
-      <div className="storyboard-moves"><button type="button" disabled={position <= 0} onClick={() => onMove(-1)}>← Earlier</button><button type="button" disabled={position >= items.length - 1} onClick={() => onMove(1)}>Later →</button><button type="button" className="danger-action" onClick={onDelete}>Delete…</button></div>
+    <section className="storyboard-lines" aria-label={play ? "Lines heard while playing" : "Lines said in this shot"} key={`${item.id}-lines`}>
+      {item.lineIds.length > 0 && <ul>{item.lineIds.map((lineId) => { const line = script.get(lineId); return <LineRow key={lineId} lineId={lineId} line={line} languages={languages} open={openLine === lineId} onToggle={() => setOpenLine(openLine === lineId ? null : lineId)} onText={(language, text, before) => { if (line) onText(line, language, text, before); }} onGraph={() => onOpenLine(lineId)} onRemove={() => onSave({ lineIds: item.lineIds.filter((candidate) => candidate !== lineId) })} />; })}</ul>}
+      {script.size === 0 && <p className="storyboard-hint">This scene has no lines yet. Write them in Graph.</p>}
+      <LinePicker item={item} items={items} script={script} onAdd={(lineId) => onSave({ lineIds: [...item.lineIds, lineId] })} />
     </section>
   </aside>;
 }
@@ -211,7 +270,7 @@ function LargePicture({ item, slot, items, root, lines, onShow, onClose }: { ite
     onKeyDown={(event) => { if (event.key === "ArrowLeft") { event.preventDefault(); go(-1); } else if (event.key === "ArrowRight") { event.preventDefault(); go(1); } else if (event.key === "Escape") event.stopPropagation(); }}>
     <button type="button" className="storyboard-film-frame" aria-label="Close the large picture" onClick={onClose}><Picture root={root} path={picturePath(item, slot)} alt={item.description} /></button>
     <footer><button type="button" aria-label="Previous picture" disabled={!neighbour(-1)} onClick={() => go(-1)}>←</button><button type="button" aria-label="Next picture" disabled={!neighbour(1)} onClick={() => go(1)}>→</button>
-      <strong>{item.label}</strong><p>{item.kind === "play" && item.title ? `${item.title}. ` : ""}{item.description}{lines.map((line) => <q key={line.node.lineId}><b>{line.speaker}</b> {line.text}</q>)}</p>
+      <strong>{item.label}</strong><p>{item.kind === "play" && item.title ? `${item.title}. ` : ""}{item.description}{lines.map((line) => <q key={line.node.lineId}><b>{line.speaker}</b> {plainText(line.text)}</q>)}</p>
       {picturePath(item, other) && <button type="button" onClick={() => onShow(item, other)}>{other === "drawing" ? "Your drawing" : "Picture"}</button>}<button type="button" onClick={onClose}>Close</button></footer>
   </dialog>;
 }
@@ -239,7 +298,7 @@ function FilmPlayer({ items, root, title, script, onClose }: { items: Storyboard
   const nextPath = next ? shownPicture(next) : null;
   useEffect(() => { if (nextPath) void loadPicture(root, nextPath).catch(() => undefined); }, [nextPath, root]);
   if (!cut) return null;
-  const spoken = cut.item.lineIds.flatMap((lineId) => { const line = script.get(lineId); return line?.text ? [line] : []; });
+  const spoken = cut.item.lineIds.flatMap((lineId) => { const line = script.get(lineId); return line?.text ? subtitlePieces(line.text).map((text) => ({ speaker: line.speaker, text })) : []; });
   const line = subtitleAt(spoken, time - cut.start, cut.end - cut.start);
   const jump = (step: -1 | 1) => { const target = step < 0 && time - cut.start > 1 ? index : index + step; setTime(cuts[Math.max(0, target)]?.start ?? total); };
   const toggle = () => { if (time >= total) { setTime(0); setPlaying(true); } else setPlaying((value) => !value); };
@@ -256,8 +315,8 @@ function FilmPlayer({ items, root, title, script, onClose }: { items: Storyboard
   </dialog>;
 }
 
-export function StoryboardWorkspace({ snapshot, root, scene, focus, language, prompt, refresh, inspectorOpen, onInspector, onFocus, onOpenLine }: {
-  snapshot: ProjectSnapshot; root: string; scene: SceneRecord | null; focus: StoryboardFocus; language: string; prompt: PromptRequest; refresh(): Promise<void>;
+export function StoryboardWorkspace({ snapshot, root, scene, focus, language, reference, prompt, refresh, inspectorOpen, onInspector, onFocus, onOpenLine }: {
+  snapshot: ProjectSnapshot; root: string; scene: SceneRecord | null; focus: StoryboardFocus; language: string; reference: string; prompt: PromptRequest; refresh(): Promise<void>;
   inspectorOpen: boolean; onInspector(open: boolean): void; onFocus(focus: StoryboardFocus): void; onOpenLine(lineId: string): void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -283,6 +342,19 @@ export function StoryboardWorkspace({ snapshot, root, scene, focus, language, pr
   const version = useRef(snapshot.project.version);
   useEffect(() => { version.current = Math.max(version.current, snapshot.project.version); }, [snapshot.project.version]);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const saveText = (line: ScriptLine, lineLanguage: string, text: string, before: string) => {
+    const run = async () => {
+      try {
+        setError("");
+        const conversation = await window.reed.getConversation(line.node.conversationId);
+        const node = conversation.nodes.find((candidate) => candidate.lineId === line.node.lineId);
+        if (!node || (node.texts.find((entry) => entry.language === lineLanguage)?.text ?? "") !== before) throw new Error("This line changed outside the window, so nothing was overwritten. Please look at it and try again.");
+        await window.reed.mutate("setNodeText", { lineId: line.node.lineId, language: lineLanguage, text, expectedVersion: conversation.version, source: "human" });
+      } catch (failure) { setError(errorMessage(failure)); }
+      finally { await refresh(); }
+    };
+    queue.current = queue.current.then(run, run);
+  };
   /** Runs one change after the other, each against the version the last one left behind. */
   const mutate = useCallback(<T,>(name: MutationName, input: Record<string, unknown>, stillTrue?: (current: ProjectSnapshot) => boolean): Promise<T | null> => {
     const send = async () => {
@@ -354,6 +426,7 @@ export function StoryboardWorkspace({ snapshot, root, scene, focus, language, pr
     void mutate("moveStoryboardItem", { id, beforeId, part: target.part });
   };
   const step = (item: StoryboardItemRecord, direction: -1 | 1) => { const neighbour = items[items.indexOf(item) + direction]; if (!neighbour) return; place(item.id, neighbour, neighbour.part === item.part ? (direction < 0 ? "before" : "after") : (direction < 0 ? "after" : "before")); };
+  const rename = async (item: StoryboardItemRecord) => { const label = await prompt({ title: `Rename ${item.label}`, label: "Label", description: "The short name people use for it, such as B4.", defaultValue: item.label, confirmLabel: "Save name" }); if (label?.trim() && label.trim() !== item.label) saveItem(item, { label: label.trim() }); };
   const renamePart = async (part: string) => { const name = await prompt({ title: "Name this part", label: "Part name", defaultValue: part, confirmLabel: "Save name" }); if (name !== null && name.trim() !== part && await mutate("updateStoryboardPart", { sceneId: scene.id, part, name }) && focus.part === part) onFocus({ sceneId: scene.id, part: name.trim() }); };
   const movePart = (index: number, direction: -1 | 1) => { const beforePart = direction < 0 ? parts[index - 1]?.name : parts[index + 2]?.name ?? null; if (beforePart !== undefined) void mutate("updateStoryboardPart", { sceneId: scene.id, part: parts[index]?.name, beforePart }); };
   const newPart = async (item: StoryboardItemRecord) => { const name = await prompt({ title: "Start a new part", label: "Part name", description: `${item.label} becomes its first ${item.kind === "play" ? "play block" : "shot"}.`, confirmLabel: "Create part" }); if (name?.trim()) { saveItem(item, { part: name.trim() }); if (focus.part !== null) onFocus({ sceneId: scene.id, part: name.trim() }); } };
@@ -385,7 +458,7 @@ export function StoryboardWorkspace({ snapshot, root, scene, focus, language, pr
           onDropCard={(side) => { if (dragged) place(dragged, item, side); setDragged(null); setDropTarget(null); }} onPictureFile={(file) => { setSelectedId(item.id); void setPicture(item, "picture", file); }} />)}</div></section>; })}</div>
     {items.length > 0 && <PaceBar items={items} sceneName={scene.name} focusPart={focusedPart} onPart={(part) => onFocus({ sceneId: scene.id, part: focusedPart === part ? null : part })} />}
   </main>
-    <StoryboardInspector item={selected} items={items} root={root} script={script} open={inspectorOpen} error={error} onSave={(changes) => { if (selected) saveItem(selected, changes); }} onMove={(direction) => { if (selected) step(selected, direction); }} onDelete={() => { if (selected) void remove(selected); }} onPicture={(slot, source) => { if (selected) void setPicture(selected, slot, source); }} onEnlarge={(slot) => { if (selected) enlarge(selected, slot); }} onOpenLine={onOpenLine} onNewPart={() => { if (selected) void newPart(selected); }} onClose={() => onInspector(false)} />
+    <StoryboardInspector item={selected} items={items} root={root} script={script} languages={[...new Set([language, reference])]} open={inspectorOpen} error={error} onSave={(changes) => { if (selected) saveItem(selected, changes); }} onMove={(direction) => { if (selected) step(selected, direction); }} onRename={() => { if (selected) void rename(selected); }} onDelete={() => { if (selected) void remove(selected); }} onPicture={(slot, source) => { if (selected) void setPicture(selected, slot, source); }} onEnlarge={(slot) => { if (selected) enlarge(selected, slot); }} onText={saveText} onOpenLine={onOpenLine} onNewPart={() => { if (selected) void newPart(selected); }} onClose={() => onInspector(false)} />
     {large && enlarged && <LargePicture item={large} slot={enlarged.slot} items={visible} root={root} lines={linesOf(large)} onShow={enlarge} onClose={() => setEnlarged(null)} />}
     {filming && <FilmPlayer items={visible} root={root} title={focusedPart ?? scene.name} script={script} onClose={() => setFilming(false)} />}</>;
 }

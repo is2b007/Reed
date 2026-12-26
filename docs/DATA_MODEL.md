@@ -26,6 +26,7 @@ Every storyboard item belongs to one scene and one named part of it. Items of th
 
 - `seconds` is the length of a shot. For a play block it is an estimate, and exports mark it as one. Empty means the item takes no time of its own.
 - `lineIds` holds permanent Line IDs in speaking order. Validation reports `STORYBOARD_LINE_MISSING` when a line has left the script.
+- A `|` in a line's text marks where a long subtitle changes to its next piece. The storyboard hides the mark, and its film shows the pieces one after the other. Exports keep the text as written.
 - An item has two picture slots, `picture` and `drawing`, and remembers which one to show. Images are copied into `storyboard/<scene>/` inside the project, named by content, and never overwritten. The database stores only the relative path.
 - Drawings made on a tablet arrive through the Git branch `reed-drawings` and fill the drawing slot. See [Android architecture](ANDROID_ARCHITECTURE.md#storyboard-drawings).
 - The export contains the `storyboard` field only when at least one item exists, so projects without storyboards still open in Reed 0.2.3 and older. Those versions refuse a project that has one.
