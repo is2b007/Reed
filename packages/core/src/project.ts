@@ -12,6 +12,7 @@ import {
   CreateProjectInputSchema,
   CreateSceneInputSchema,
   DeclareVariableInputSchema,
+  DeleteConversationInputSchema,
   DeleteNodeInputSchema,
   DeleteStoryboardItemInputSchema,
   ImportConversationInputSchema,
@@ -39,6 +40,7 @@ import {
   type CreateProjectInput,
   type CreateSceneInput,
   type DeclareVariableInput,
+  type DeleteConversationInput,
   type DeleteNodeInput,
   type DeleteStoryboardItemInput,
   type FaceMark,
@@ -551,7 +553,11 @@ export class ReedProject {
     if (!scene) throw new NotFoundError("Scene", input.sceneId);
     const partition = this.db.prepare("SELECT base_id, range_size FROM database_partitions WHERE id = ?").get(scene.partition_id) as Row;
     const max = this.db.prepare("SELECT MAX(numeric_id) AS value FROM conversations WHERE partition_id = ?").get(scene.partition_id) as Row;
-    const numericId = Math.max(Number(partition.base_id), Number(max.value ?? partition.base_id)) + 1;
+    // A deleted conversation keeps its number: numeric IDs are never issued twice.
+    const deleted = (this.db.prepare("SELECT changes_json FROM mutation_log WHERE project_id = ? AND operation = 'conversation.delete'").all(project.id) as Row[])
+      .map((row) => parseJson<{ partitionId: string; numericId: number }>(row.changes_json))
+      .filter((change) => change.partitionId === scene.partition_id).map((change) => change.numericId);
+    const numericId = Math.max(Number(partition.base_id), Number(max.value ?? partition.base_id), ...deleted) + 1;
     if (numericId >= Number(partition.base_id) + Number(partition.range_size)) throw new ConflictError("The database partition ID range is exhausted");
     const id = randomUUID();
     const startId = randomUUID();
@@ -579,6 +585,7 @@ export class ReedProject {
     const updates: Array<[string, unknown]> = [];
     if (input.title !== undefined) updates.push(["title", input.title]);
     if (input.description !== undefined) updates.push(["description", input.description]);
+    if (input.sceneId !== undefined) updates.push(["scene_id", this.requireScene(input.sceneId).id]);
     if (updates.length === 0) throw new ConflictError("Update conversation requires at least one editable field", { id: input.id });
     const timestamp = now();
     const result = this.db.transaction(() => {
@@ -586,11 +593,37 @@ export class ReedProject {
         .run(...updates.map(([, value]) => value), timestamp, input.id);
       return this.commitConversationMutation(conversation, "conversation.update", input.source, {
         id: input.id,
-        before: { title: conversation.title, description: conversation.description },
-        after: { title: input.title ?? conversation.title, description: input.description ?? conversation.description },
+        before: { title: conversation.title, description: conversation.description, sceneId: conversation.sceneId },
+        after: { title: input.title ?? conversation.title, description: input.description ?? conversation.description, sceneId: input.sceneId ?? conversation.sceneId },
       }, input.expectedVersion);
     }).immediate();
     return { value: this.getConversation(input.id), ...result };
+  }
+
+  /** Deletes a conversation with all its lines. Lines a storyboard still shows have to be taken out there first; voice files stay on disk. */
+  async deleteConversation(rawInput: DeleteConversationInput): Promise<MutationResult<{ deletedId: string }>> {
+    const input = DeleteConversationInputSchema.parse(rawInput);
+    await this.ensureRollingBackup();
+    const project = this.getProject();
+    const conversation = this.requireConversation(input.id);
+    this.assertVersion("conversation", conversation.id, input.expectedVersion, conversation.version);
+    if (input.confirmation !== conversation.title) throw new GuardrailError("Delete confirmation must exactly match the conversation title", { id: input.id, title: conversation.title });
+    const result = this.db.transaction(() => {
+      const graph = this.getConversation(input.id);
+      const lines = graph.nodes.filter((node) => node.kind !== "start");
+      const final = lines.filter((node) => node.lineStatus === "final").map((node) => node.lineId);
+      if (final.length > 0 && input.source === "agent") throw new GuardrailError("Agents cannot delete final lines", { lineIds: final });
+      if (final.length > 0 && !input.force) throw new GuardrailError("Deleting final lines requires force", { lineIds: final });
+      const own = new Set(lines.map((node) => node.lineId));
+      const shown = this.listStoryboard().filter((item) => item.lineIds.some((lineId) => own.has(lineId))).map((item) => item.label);
+      if (shown.length > 0) throw new ConflictError("A storyboard still shows lines of this conversation", { id: input.id, labels: shown });
+      const forget = this.db.prepare("DELETE FROM line_search WHERE line_id = ?");
+      for (const node of graph.nodes) forget.run(node.lineId);
+      this.db.prepare("DELETE FROM conversations WHERE id = ?").run(input.id);
+      // The whole conversation goes into history, words included.
+      return this.commitProjectMutation(project, "conversation.delete", input.source, { id: input.id, partitionId: conversation.partitionId, numericId: conversation.numericId, deleted: graph });
+    }).immediate();
+    return { value: { deletedId: input.id }, ...result };
   }
 
   async addNode(rawInput: AddNodeInput): Promise<MutationResult<DialogueNodeRecord>> {

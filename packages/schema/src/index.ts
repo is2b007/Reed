@@ -119,6 +119,8 @@ export const CreateConversationInputSchema = z.object({
 
 export const UpdateConversationInputSchema = z.object({
   id: IdSchema,
+  /** Moves the conversation into another scene. Its Line IDs and numeric IDs stay as they were issued. */
+  sceneId: IdSchema.optional(),
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(4_000).optional(),
   expectedVersion: z.number().int().positive().optional(),
@@ -284,6 +286,15 @@ export const DeleteNodeInputSchema = z.object({
   force: z.boolean().default(false),
 });
 
+export const DeleteConversationInputSchema = z.object({
+  id: IdSchema,
+  /** Must be the conversation's exact title. */
+  confirmation: z.string(),
+  expectedVersion: z.number().int().positive().optional(),
+  source: MutationSourceSchema.default("human"),
+  force: z.boolean().default(false),
+});
+
 export const ImportConversationNodeSchema = z.object({
   key: z.string().trim().min(1).max(120),
   kind: NodeKindSchema.exclude(["start"]).default("line"),
@@ -432,6 +443,7 @@ export type FaceMark = z.output<typeof FaceMarkSchema>;
 export type UpdateNodeInput = z.input<typeof UpdateNodeInputSchema>;
 export type UnlinkNodesInput = z.infer<typeof UnlinkNodesInputSchema>;
 export type DeleteNodeInput = z.infer<typeof DeleteNodeInputSchema>;
+export type DeleteConversationInput = z.input<typeof DeleteConversationInputSchema>;
 export type ImportConversationInput = z.infer<typeof ImportConversationInputSchema>;
 export type AddStoryboardItemInput = z.input<typeof AddStoryboardItemInputSchema>;
 export type UpdateStoryboardItemInput = z.input<typeof UpdateStoryboardItemInputSchema>;

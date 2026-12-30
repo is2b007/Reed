@@ -172,13 +172,24 @@ program.command("add-conversation")
   });
 
 program.command("update-conversation")
-  .description("update a conversation title or description")
+  .description("update a conversation title or description, or move it to another scene")
   .argument("<conversation-id>")
+  .option("--scene-id <id>", "move it to this scene; its Line IDs stay the same")
   .option("--title <title>")
   .option("--description <text>")
   .option("--expected-version <number>", "conversation version", integer)
-  .action(async (id: string, options: { title?: string; description?: string; expectedVersion?: number }, command: Command) => {
+  .action(async (id: string, options: { title?: string; description?: string; sceneId?: string; expectedVersion?: number }, command: Command) => {
     print(await useProject(command, (project) => project.updateConversation({ id, ...options, source: globals(command).source })), command);
+  });
+
+program.command("delete-conversation")
+  .description("delete a conversation and its lines after exact title confirmation")
+  .argument("<conversation-id>")
+  .requiredOption("--confirm <title>")
+  .option("--expected-version <number>", "conversation version", integer)
+  .option("--force", "confirm deleting final content", false)
+  .action(async (id: string, options: { confirm: string; expectedVersion?: number; force: boolean }, command: Command) => {
+    print(await useProject(command, (project) => project.deleteConversation({ id, confirmation: options.confirm, expectedVersion: options.expectedVersion, force: options.force, source: globals(command).source })), command);
   });
 
 program.command("add-node")
