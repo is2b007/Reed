@@ -182,6 +182,16 @@ program.command("update-conversation")
     print(await useProject(command, (project) => project.updateConversation({ id, ...options, source: globals(command).source })), command);
   });
 
+program.command("delete-conversation")
+  .description("delete a conversation and its lines after exact title confirmation")
+  .argument("<conversation-id>")
+  .requiredOption("--confirm <title>")
+  .option("--expected-version <number>", "conversation version", integer)
+  .option("--force", "confirm deleting final content", false)
+  .action(async (id: string, options: { confirm: string; expectedVersion?: number; force: boolean }, command: Command) => {
+    print(await useProject(command, (project) => project.deleteConversation({ id, confirmation: options.confirm, expectedVersion: options.expectedVersion, force: options.force, source: globals(command).source })), command);
+  });
+
 program.command("add-node")
   .description("add a dialogue or choice node")
   .argument("<conversation-id>")

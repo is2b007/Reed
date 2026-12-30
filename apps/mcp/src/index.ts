@@ -12,6 +12,7 @@ import {
   CreateConversationInputSchema,
   CreateSceneInputSchema,
   DeclareVariableInputSchema,
+  DeleteConversationInputSchema,
   DeleteNodeInputSchema,
   DeleteStoryboardItemInputSchema,
   ImportConversationInputSchema,
@@ -105,6 +106,7 @@ register("update_conversation", "Update a conversation title or description, or 
 register("add_dialogue_node", "Add a Draft line, choice, or group node.", AddNodeInputSchema, (args) => project.addNode({ ...args, source: "agent" }));
 register("link_nodes", "Create a graph edge, including cross-conversation edges.", LinkNodesInputSchema, (args) => project.linkNodes({ ...args, source: "agent" }));
 register("unlink_nodes", "Remove a graph edge. Final content remains human-protected.", UnlinkNodesInputSchema, (args) => project.unlinkNodes({ ...args, source: "agent" }));
+register("delete_conversation", "Delete a conversation and its lines only when confirmation exactly matches its title and no storyboard shows its lines.", DeleteConversationInputSchema, (args) => project.deleteConversation({ ...args, source: "agent" }));
 register("delete_node", "Delete a node only when confirmation exactly matches its Line ID.", DeleteNodeInputSchema, (args) => project.deleteNode({ ...args, source: "agent" }));
 register("update_node_text", "Set dialogue text and optional menu text for one language.", SetNodeTextInputSchema, (args) => project.setNodeText({ ...args, source: "agent" }));
 register("set_line_text", "Set one language value by permanent Line ID.", SetNodeTextInputSchema, (args) => project.setNodeText({ ...args, source: "agent" }));

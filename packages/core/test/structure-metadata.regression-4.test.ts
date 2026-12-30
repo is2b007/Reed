@@ -48,4 +48,29 @@ describe("story structure metadata", () => {
       project.close();
     }
   });
+
+  it("deletes a conversation only by its title and when no storyboard shows it, and never issues its number again", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "reed-delete-conversation-"));
+    const project = await ReedProject.create(root, { name: "Test Story", slug: "test-story", languages: ["en"], defaultLanguage: "en" });
+    try {
+      const harbour = (await project.createScene({ name: "Harbour", slug: "harbour" })).value;
+      const kept = await project.importConversation({ sceneId: harbour.id, title: "Boat", nodes: [{ key: "a", texts: { en: "A boat." } }] });
+      const lamp = await project.importConversation({ sceneId: harbour.id, title: "Lamp", nodes: [{ key: "a", texts: { en: "The lantern is out." } }] });
+      const lineId = lamp.nodes.find((node) => node.kind === "line")!.lineId;
+      const shot = (await project.addStoryboardItem({ sceneId: harbour.id, kind: "shot", label: "A1", lineIds: [lineId] })).value;
+
+      await expect(project.deleteConversation({ id: lamp.id, confirmation: "lamp" })).rejects.toThrow(/exactly match/);
+      await expect(project.deleteConversation({ id: lamp.id, confirmation: "Lamp" })).rejects.toThrow(/storyboard/);
+      await project.updateStoryboardItem({ id: shot.id, lineIds: [] });
+      await project.deleteConversation({ id: lamp.id, confirmation: "Lamp" });
+
+      expect(project.listConversations().map((conversation) => conversation.id)).toEqual([kept.id]);
+      expect(project.find("lantern")).toEqual([]);
+      expect(project.getChanges().at(-1)).toMatchObject({ operation: "conversation.delete", changes: { deleted: { title: "Lamp" } } });
+      const next = await project.createConversation({ sceneId: harbour.id, title: "Rope" });
+      expect(next.value.numericId).toBeGreaterThan(lamp.numericId);
+    } finally {
+      project.close();
+    }
+  });
 });
