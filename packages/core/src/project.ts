@@ -579,6 +579,7 @@ export class ReedProject {
     const updates: Array<[string, unknown]> = [];
     if (input.title !== undefined) updates.push(["title", input.title]);
     if (input.description !== undefined) updates.push(["description", input.description]);
+    if (input.sceneId !== undefined) updates.push(["scene_id", this.requireScene(input.sceneId).id]);
     if (updates.length === 0) throw new ConflictError("Update conversation requires at least one editable field", { id: input.id });
     const timestamp = now();
     const result = this.db.transaction(() => {
@@ -586,8 +587,8 @@ export class ReedProject {
         .run(...updates.map(([, value]) => value), timestamp, input.id);
       return this.commitConversationMutation(conversation, "conversation.update", input.source, {
         id: input.id,
-        before: { title: conversation.title, description: conversation.description },
-        after: { title: input.title ?? conversation.title, description: input.description ?? conversation.description },
+        before: { title: conversation.title, description: conversation.description, sceneId: conversation.sceneId },
+        after: { title: input.title ?? conversation.title, description: input.description ?? conversation.description, sceneId: input.sceneId ?? conversation.sceneId },
       }, input.expectedVersion);
     }).immediate();
     return { value: this.getConversation(input.id), ...result };

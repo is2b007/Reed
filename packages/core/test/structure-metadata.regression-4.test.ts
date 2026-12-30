@@ -25,4 +25,27 @@ describe("story structure metadata", () => {
       project.close();
     }
   });
+
+  it("moves a conversation to another scene without changing its Line IDs or losing its words", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "reed-move-conversation-"));
+    const project = await ReedProject.create(root, { name: "Test Story", slug: "test-story", languages: ["en", "el"], defaultLanguage: "en" });
+    try {
+      const harbour = (await project.createScene({ name: "Harbour", slug: "harbour" })).value;
+      const lighthouse = (await project.createScene({ name: "Lighthouse", slug: "lighthouse" })).value;
+      const before = await project.importConversation({ sceneId: harbour.id, title: "Lamp", nodes: [{ key: "a", texts: { en: "The lamp is out.", el: "Έσβησε η λάμπα." } }] });
+
+      const moved = (await project.updateConversation({ id: before.id, sceneId: lighthouse.id, expectedVersion: before.version })).value;
+
+      expect(moved).toMatchObject({ sceneId: lighthouse.id, title: "Lamp", numericId: before.numericId, version: before.version + 1 });
+      expect(moved.nodes.map((node) => [node.lineId, node.entryNumericId, node.texts.map((text) => text.text)])).toEqual(before.nodes.map((node) => [node.lineId, node.entryNumericId, node.texts.map((text) => text.text)]));
+      expect(project.getChanges().at(-1)?.changes).toMatchObject({ before: { sceneId: harbour.id }, after: { sceneId: lighthouse.id } });
+
+      const added = await project.addNode({ conversationId: before.id, kind: "line", texts: { en: "Light it." } });
+      expect(added.value.lineId).toMatch(/^lighthouse-/);
+      await expect(project.updateConversation({ id: before.id, sceneId: "00000000-0000-4000-8000-000000000000" })).rejects.toThrow(/Scene/);
+      expect(project.getConversation(before.id).sceneId).toBe(lighthouse.id);
+    } finally {
+      project.close();
+    }
+  });
 });

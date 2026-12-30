@@ -172,12 +172,13 @@ program.command("add-conversation")
   });
 
 program.command("update-conversation")
-  .description("update a conversation title or description")
+  .description("update a conversation title or description, or move it to another scene")
   .argument("<conversation-id>")
+  .option("--scene-id <id>", "move it to this scene; its Line IDs stay the same")
   .option("--title <title>")
   .option("--description <text>")
   .option("--expected-version <number>", "conversation version", integer)
-  .action(async (id: string, options: { title?: string; description?: string; expectedVersion?: number }, command: Command) => {
+  .action(async (id: string, options: { title?: string; description?: string; sceneId?: string; expectedVersion?: number }, command: Command) => {
     print(await useProject(command, (project) => project.updateConversation({ id, ...options, source: globals(command).source })), command);
   });
 

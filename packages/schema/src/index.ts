@@ -119,6 +119,8 @@ export const CreateConversationInputSchema = z.object({
 
 export const UpdateConversationInputSchema = z.object({
   id: IdSchema,
+  /** Moves the conversation into another scene. Its Line IDs and numeric IDs stay as they were issued. */
+  sceneId: IdSchema.optional(),
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().max(4_000).optional(),
   expectedVersion: z.number().int().positive().optional(),
