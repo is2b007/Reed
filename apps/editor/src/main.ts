@@ -29,17 +29,26 @@ import {
   readStoryboardPicture,
   readVoice,
   addVoice,
+  createNote,
   listFacePictures,
+  listNotes,
+  listNoteVersions,
   listVoices,
+  locateNote,
+  readNote,
+  readNoteVersion,
+  saveNote,
   writeLine,
   takeInStoryboardDrawings,
   reviewProjectGitHubPullRequest,
   setProjectGitRemote,
   validateProject,
+  type NotesPlace,
 } from "@reed/core";
-import type { AppearancePreference, AppearanceState, AutoSyncSettings, EditorBootstrap, ExportKind, MenuCommand, MutationName, WorkspaceId } from "./contract.js";
+import type { AppearancePreference, AppearanceState, AutoSyncSettings, EditorBootstrap, ExportKind, MenuCommand, MutationName, NotesState, WorkspaceId } from "./contract.js";
 import { DesktopUpdater } from "./updater.js";
 import { AutoSyncController, defaultAutoSyncSettings, parseAutoSyncSettings } from "./auto-sync.js";
+import { inObsidianVault, parseNotesFolders } from "./notes-folder.js";
 import { forgetRecentProject, parseRecentProjects, upsertRecentProject, type RecentProject } from "./recent-projects.js";
 
 let window: BrowserWindow | null = null;
@@ -51,6 +60,8 @@ let autoCheckUpdates = false;
 let updater: DesktopUpdater | null = null;
 let autoSyncSettings: AutoSyncSettings = defaultAutoSyncSettings;
 let autoSync: AutoSyncController | null = null;
+/** The notes folder of each project on this computer. It is not part of the project, because it lies somewhere else on every computer. */
+let notesFolders: Record<string, string> = {};
 let gitQueue: Promise<unknown> = Promise.resolve();
 let finishedQuitAutoSave = false;
 let githubConnection: ReturnType<typeof connectProjectGitHub> | null = null;
@@ -92,10 +103,11 @@ function appearanceState(): AppearanceState {
 
 async function loadAppSettings(): Promise<void> {
   try {
-    const parsed = JSON.parse(await readFile(appSettingsFile(), "utf8")) as { appearance?: unknown; autoCheckUpdates?: unknown; autoSync?: unknown };
+    const parsed = JSON.parse(await readFile(appSettingsFile(), "utf8")) as { appearance?: unknown; autoCheckUpdates?: unknown; autoSync?: unknown; notesFolders?: unknown };
     if (parsed.appearance === "light" || parsed.appearance === "dark" || parsed.appearance === "system") appearancePreference = parsed.appearance;
     autoCheckUpdates = parsed.autoCheckUpdates === true;
     autoSyncSettings = parseAutoSyncSettings(parsed.autoSync);
+    notesFolders = parseNotesFolders(parsed.notesFolders);
   } catch { appearancePreference = "system"; autoCheckUpdates = false; autoSyncSettings = defaultAutoSyncSettings; }
   nativeTheme.themeSource = appearancePreference;
 }
@@ -104,7 +116,7 @@ async function saveAppSettings(): Promise<void> {
   const file = appSettingsFile();
   const temporary = `${file}.${process.pid}.tmp`;
   await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(temporary, `${JSON.stringify({ appearance: appearancePreference, autoCheckUpdates, autoSync: autoSyncSettings }, null, 2)}\n`, "utf8");
+  await writeFile(temporary, `${JSON.stringify({ appearance: appearancePreference, autoCheckUpdates, autoSync: autoSyncSettings, notesFolders }, null, 2)}\n`, "utf8");
   await rename(temporary, file);
 }
 
@@ -351,6 +363,18 @@ function requireProject(): ReedProject {
   return reed;
 }
 
+function notesPlace(): NotesPlace {
+  const folder = notesFolders[requireProject().paths.root];
+  if (!folder) throw new Error("Choose the folder of your notes first");
+  return { folder, history: path.join(app.getPath("userData"), "note-versions") };
+}
+
+async function notesState(): Promise<NotesState> {
+  const folder = notesFolders[requireProject().paths.root] ?? null;
+  if (!folder || !existsSync(folder)) return { folder: null, notes: [], obsidian: false };
+  return { folder, notes: await listNotes(folder), obsidian: inObsidianVault(folder) };
+}
+
 function requireGitHubProject(): ReedProject {
   const project = requireProject();
   if (project.getProject().pullRequestProvider !== "github") throw new Error("Enable GitHub for this project in Project Settings first");
@@ -456,6 +480,32 @@ function registerIpc(): void {
     const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     return result.canceled ? null : result.filePaths[0] ?? null;
   });
+  ipcMain.handle("reed:notes", () => notesState());
+  ipcMain.handle("reed:choose-notes-folder", async () => {
+    const { root } = requireProject().paths;
+    const options = { title: "Choose the folder of your story notes", buttonLabel: "Use this folder", defaultPath: notesFolders[root], properties: ["openDirectory"] as Array<"openDirectory"> };
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    const folder = result.canceled ? undefined : result.filePaths[0];
+    if (!folder) return null;
+    notesFolders = { ...notesFolders, [root]: folder };
+    await saveAppSettings();
+    return notesState();
+  });
+  ipcMain.handle("reed:note", (_event, name: string) => readNote(notesPlace(), String(name)));
+  ipcMain.handle("reed:save-note", (_event, input: Parameters<typeof saveNote>[1]) => saveNote(notesPlace(), { name: String(input.name), base: String(input.base), text: String(input.text), settled: input.settled === true }));
+  ipcMain.handle("reed:create-note", (_event, name: string, text: string) => createNote(notesPlace(), String(name), String(text)));
+  ipcMain.handle("reed:open-note", async (_event, name: string) => {
+    const place = notesPlace();
+    const file = await locateNote(place, String(name));
+    if (inObsidianVault(place.folder)) {
+      try { await shell.openExternal(`obsidian://open?path=${encodeURIComponent(file)}`); return; }
+      catch { /* Obsidian isn't installed here; the file still opens in whatever reads Markdown. */ }
+    }
+    const problem = await shell.openPath(file);
+    if (problem) throw new Error(problem);
+  });
+  ipcMain.handle("reed:note-versions", (_event, name: string) => listNoteVersions(notesPlace(), String(name)));
+  ipcMain.handle("reed:note-version", (_event, name: string, id: string) => readNoteVersion(notesPlace(), String(name), String(id)));
   ipcMain.handle("reed:review-diff", () => requireProject().getReviewDiff());
   ipcMain.handle("reed:mutate", async (_event, name: MutationName, input: unknown) => {
     const project = requireProject();

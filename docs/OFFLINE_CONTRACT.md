@@ -39,7 +39,8 @@ Remote Agent Access is isolated to Android's `remote` transport module and a for
 
 ## Allowed runtime I/O
 
-- local files and directories;
+- local files and directories, including the Markdown notes folder the writer chooses for a project;
+- opening a note in the writer's own Markdown program (`obsidian://` or the default program for the file) when they press the button for it;
 - SQLite database, WAL, and lock files;
 - local process stdio and direct IPC;
 - user-selected Unity project directories;

@@ -49,6 +49,8 @@ Reed is free and open source. If it helps your game, you can optionally support 
 
 The **Scene** page holds one beat of the story. Its shots and play blocks stand in order, with the picture on the left and the lines said in it on the right. Type a line under a picture, with the speaker’s name and a colon first, and Reed links it into the conversation. Switch to **Pictures** to see the same scene as a storyboard.
 
+Beside the shots stands the scene’s **story note**: a Markdown file in a folder you choose, such as your Obsidian vault. Reed opens and saves that same file, so there is nothing to copy across. Choose a shot and the note goes to the paragraph about it. If a paragraph changed in Reed and in the file, Reed asks which one to keep and never throws a version away.
+
 - **Conversations** are the talks a player can have at any time. They need no picture, don’t count in the scene’s length, and say when they can happen.
 - **Not placed yet** lists the lines of a talk that no shot shows, so none is forgotten.
 - **Voices** live in the project as `voices/<language>/<Line ID>.wav`. Drop a WAV on a line to hear it there.

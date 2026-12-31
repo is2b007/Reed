@@ -3,6 +3,18 @@ import type { AppearanceState, AutoSyncState, MenuCommand, MutationName, ReedDes
 
 const saveListeners = new Set<(event: SaveStateEvent) => void>();
 function emitSaveState(event: SaveStateEvent): void { for (const listener of saveListeners) listener(event); }
+/** Runs a change and tells the save indicator how it goes. */
+async function saving<T>(work: () => Promise<T>): Promise<T> {
+  emitSaveState({ status: "saving" });
+  try {
+    const result = await work();
+    emitSaveState({ status: "saved", at: new Date().toISOString() });
+    return result;
+  } catch (error) {
+    emitSaveState({ status: "error", message: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }
+}
 
 const api: ReedDesktopApi = {
   chooseProject: () => ipcRenderer.invoke("reed:choose-project") as Promise<string | null>,
@@ -16,17 +28,7 @@ const api: ReedDesktopApi = {
   getBootstrap: () => ipcRenderer.invoke("reed:bootstrap"),
   getConversation: (id) => ipcRenderer.invoke("reed:conversation", id),
   getChanges: (afterSequence) => ipcRenderer.invoke("reed:changes", afterSequence),
-  mutate: async (name: MutationName, input) => {
-    emitSaveState({ status: "saving" });
-    try {
-      const result = await ipcRenderer.invoke("reed:mutate", name, input);
-      emitSaveState({ status: "saved", at: new Date().toISOString() });
-      return result;
-    } catch (error) {
-      emitSaveState({ status: "error", message: error instanceof Error ? error.message : String(error) });
-      throw error;
-    }
-  },
+  mutate: (name: MutationName, input) => saving(() => ipcRenderer.invoke("reed:mutate", name, input)),
   validate: () => ipcRenderer.invoke("reed:validate"),
   findLines: (filters) => ipcRenderer.invoke("reed:find", filters),
   getStoryboardPicture: (relativePath) => ipcRenderer.invoke("reed:storyboard-picture", relativePath) as Promise<string>,
@@ -34,6 +36,14 @@ const api: ReedDesktopApi = {
   getVoice: (lineId, language) => ipcRenderer.invoke("reed:voice", lineId, language) as Promise<string>,
   chooseVoice: () => ipcRenderer.invoke("reed:choose-voice") as Promise<string | null>,
   chooseStoryboardPicture: () => ipcRenderer.invoke("reed:choose-storyboard-picture") as Promise<string | null>,
+  getNotes: () => ipcRenderer.invoke("reed:notes"),
+  chooseNotesFolder: () => ipcRenderer.invoke("reed:choose-notes-folder"),
+  readNote: (name) => ipcRenderer.invoke("reed:note", name),
+  saveNote: (input) => saving(() => ipcRenderer.invoke("reed:save-note", input)),
+  createNote: (name, text) => saving(() => ipcRenderer.invoke("reed:create-note", name, text)),
+  openNote: (name) => ipcRenderer.invoke("reed:open-note", name),
+  listNoteVersions: (name) => ipcRenderer.invoke("reed:note-versions", name),
+  readNoteVersion: (name, id) => ipcRenderer.invoke("reed:note-version", name, id),
   getDroppedFilePath: (file) => webUtils.getPathForFile(file),
   getReviewDiff: () => ipcRenderer.invoke("reed:review-diff"),
   export: (kind, options) => ipcRenderer.invoke("reed:export", kind, options),
