@@ -5,6 +5,7 @@ import type { PromptRequest } from "./app.js";
 import type { MutationName } from "./contract.js";
 import { ShotFaces, faceBook } from "./faces.js";
 import { FilmPlayer, type FilmScene } from "./film.js";
+import { NotePanel } from "./notes.js";
 import { LooseLines, ScriptRow, TalkCard, VoiceButton, sceneTalks, type ScriptActions, type Talk } from "./scene-script.js";
 import { dropPlacement, faceMoments, facesAt, filmTimeline, lineMatches, type FaceMoment, picturePath, plainText, shownSlot } from "./storyboard-logic.js";
 import { DraftField, Picture, cameraLabel, errorMessage, lengthLabel, shownPicture, useMenu, type ScriptLine, SubtitleField, languageName } from "./storyboard-shared.js";
@@ -17,6 +18,10 @@ type ItemChanges = Partial<Pick<StoryboardItemRecord, "part" | "label" | "title"
 
 const commonLenses = [18, 24, 28, 35, 50, 75, 100];
 const emptyItems: StoryboardItemRecord[] = [];
+
+type SceneSide = "note" | "details";
+const SIDE_KEY = "reed.scene-side";
+function rememberedSide(): SceneSide | null { const side = window.localStorage.getItem(SIDE_KEY); return side === "note" || side === "details" ? side : null; }
 
 /** What of a scene no shot or play block holds: whole talks, and single lines that were left behind. */
 export function besideStoryboard(conversations: readonly ConversationGraph[], items: readonly StoryboardItemRecord[]): { talkIds: Set<string>; loose: string[] } {
@@ -140,23 +145,22 @@ function LinePicker({ item, items, script, onAdd }: { item: StoryboardItemRecord
   </div>;
 }
 
-function StoryboardInspector({ item, items, root, script, earlier, languages, open, error, playing, actions, onSave, onMove, onRename, onDelete, onPicture, onEnlarge, onText, onOpenLine, onNewPart, onClose }: {
-  item: StoryboardItemRecord | null; items: StoryboardItemRecord[]; root: string; script: Map<string, ScriptLine>; earlier: ReadonlyMap<string, FaceMoment>; languages: string[]; open: boolean; error: string; playing: string | null; actions: ScriptActions;
+function StoryboardInspector({ item, items, root, script, earlier, languages, open, error, playing, actions, tabs, onSave, onMove, onRename, onDelete, onPicture, onEnlarge, onText, onOpenLine, onNewPart }: {
+  item: StoryboardItemRecord | null; items: StoryboardItemRecord[]; root: string; script: Map<string, ScriptLine>; earlier: ReadonlyMap<string, FaceMoment>; languages: string[]; open: boolean; error: string; playing: string | null; actions: ScriptActions; tabs: React.ReactNode;
   onSave(changes: ItemChanges): void; onMove(direction: -1 | 1): void; onRename(): void; onDelete(): void; onPicture(slot: StoryboardPictureSlot, source: File | "choose" | null): void; onEnlarge(slot: StoryboardPictureSlot): void;
-  onText(line: ScriptLine, language: string, text: string, before: string): void; onOpenLine(lineId: string): void; onNewPart(): void; onClose(): void;
+  onText(line: ScriptLine, language: string, text: string, before: string): void; onOpenLine(lineId: string): void; onNewPart(): void;
 }) {
   const [openLine, setOpenLine] = useState<string | null>(null);
-  const close = <button type="button" className="storyboard-icon" aria-label="Close inspector" onClick={onClose}>×</button>;
-  if (!item) return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}><header className="storyboard-panel-head"><span>Details</span>{close}</header><div className="panel-empty">Select a shot or a play block to see and change it here.</div>{error && <div className="error-banner" role="alert">{error}</div>}</aside>;
+  if (!item) return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}>{tabs}<div className="panel-empty">Select a shot or a play block to see and change it here.</div>{error && <div className="error-banner" role="alert">{error}</div>}</aside>;
   const play = item.kind === "play";
   const position = items.findIndex((candidate) => candidate.id === item.id);
   const cut = play ? undefined : filmTimeline([item], () => item.lineIds.flatMap((lineId) => script.get(lineId) ?? []))[0];
   const lensValue = item.gameView ? "game" : item.lensMm === null ? "" : String(item.lensMm);
   const lenses = item.lensMm !== null && !commonLenses.includes(item.lensMm) ? [...commonLenses, item.lensMm].sort((left, right) => left - right) : commonLenses;
   const saveSeconds = (value: string) => { const seconds = value.trim() === "" ? null : Number(value); if (seconds === null || Number.isFinite(seconds)) onSave({ seconds }); };
-  return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}>
+  return <aside id="line-inspector" className={`inspector storyboard-inspector ${open ? "panel-open" : ""}`}>{tabs}
     <header className="storyboard-panel-head"><b>{item.label}</b><span>{item.part || (play ? "Play block" : "Shot")}</span>
-      <ItemMenu item={item} partNames={storyboardParts(items).map((part) => part.name)} first={position <= 0} last={position >= items.length - 1} onRename={onRename} onPart={(part) => onSave({ part })} onNewPart={onNewPart} onMove={onMove} onPicture={onPicture} onDelete={onDelete} />{close}</header>
+      <ItemMenu item={item} partNames={storyboardParts(items).map((part) => part.name)} first={position <= 0} last={position >= items.length - 1} onRename={onRename} onPart={(part) => onSave({ part })} onNewPart={onNewPart} onMove={onMove} onPicture={onPicture} onDelete={onDelete} /></header>
     {error && <div className="error-banner" role="alert">{error}</div>}
     <PanelPicture item={item} root={root} onPicture={onPicture} onShow={(slot) => onSave({ shownPicture: slot })} onEnlarge={onEnlarge} />
     <section className="storyboard-facts" key={item.id}>
@@ -220,6 +224,7 @@ export function StoryboardWorkspace({ snapshot, voices, facePictures, root, scen
 }) {
   const [view, setView] = useState<"script" | "pictures">("script");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [side, setSide] = useState<SceneSide>(() => rememberedSide() ?? (scene?.beatRef ? "note" : "details"));
   const [error, setError] = useState("");
   const [printed, setPrinted] = useState<string | null>(null);
   const [film, setFilm] = useState<{ title: string; scenes: FilmScene[]; startId: string | null } | null>(null);
@@ -360,7 +365,7 @@ export function StoryboardWorkspace({ snapshot, voices, facePictures, root, scen
     const following = selected ? items[position + 1] : undefined;
     const part = selected?.part ?? focusedPart ?? undefined;
     const added = await mutate<StoryboardItemRecord>("addStoryboardItem", { sceneId: scene.id, kind, part, beforeId: following?.part === part ? following?.id : undefined }, () => true);
-    if (added) select(added.id);
+    if (added) { setSide("details"); select(added.id); }
   };
   const setPicture = async (item: StoryboardItemRecord, slot: StoryboardPictureSlot, source: File | "choose" | null) => {
     const filePath = source === "choose" ? await window.reed.chooseStoryboardPicture() : source === null ? null : window.reed.getDroppedFilePath(source);
@@ -413,6 +418,8 @@ export function StoryboardWorkspace({ snapshot, voices, facePictures, root, scen
   const title = focus.beside === "talks" ? "Conversations" : focus.beside === "loose" ? "Not placed yet" : focusedPart ?? scene.name;
   const partHead = (part: StoryboardPart) => { const index = parts.indexOf(part); return focusedPart === null && (parts.length > 1 || part.name) && <header className="storyboard-part"><h3>{part.name || "Shots"}</h3><small>{formatStoryboardSeconds(storyboardPace(part.items).watchSeconds)} to watch</small><button type="button" onClick={() => void renamePart(part.name)}>Rename</button><button type="button" aria-label={`Move ${part.name || "Shots"} earlier`} disabled={index === 0} onClick={() => movePart(index, -1)}>↑</button><button type="button" aria-label={`Move ${part.name || "Shots"} later`} disabled={index === parts.length - 1} onClick={() => movePart(index, 1)}>↓</button></header>; };
   const run = (action: () => void) => () => { menu.setOpen(false); action(); };
+  const chooseSide = (next: SceneSide) => { window.localStorage.setItem(SIDE_KEY, next); setSide(next); };
+  const tabs = <div className="scene-side-tabs"><div role="group" aria-label="Beside the scene">{([["note", "Story note"], ["details", "Shot details"]] as const).map(([name, label]) => <button type="button" key={name} aria-pressed={side === name} onClick={() => chooseSide(name)}>{label}</button>)}</div><button type="button" className="storyboard-icon" aria-label="Close inspector" onClick={() => onInspector(false)}>×</button></div>;
   return <><main className="workspace storyboard"><div className="storyboard-head"><hgroup><h2>{title}</h2>{!focus.beside && <p>{summary}</p>}</hgroup><div>
     {!focus.beside && <><div className="storyboard-view" role="group" aria-label="View">{(["script", "pictures"] as const).map((name) => <button type="button" key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name === "script" ? "Script" : "Pictures"}</button>)}</div>
       <button type="button" onClick={() => void add("shot")}>+ Shot</button><button type="button" onClick={() => void add("play")}>+ Play</button></>}
@@ -421,7 +428,7 @@ export function StoryboardWorkspace({ snapshot, voices, facePictures, root, scen
     {fetching && <div className="storyboard-printed" role="status"><span>Looking for new drawings…</span></div>}
     {arrived && <div className="storyboard-printed" role="status"><span>{arrived}</span><button type="button" aria-label="Dismiss" onClick={() => setArrived("")}>×</button></div>}
     {printed && <div className="storyboard-printed" role="status"><span>The sheets are ready, with an empty box beside each picture to draw in.</span><button type="button" onClick={() => void window.reed.revealInFinder(printed)}>Show in Finder</button><button type="button" aria-label="Dismiss" onClick={() => setPrinted(null)}>×</button></div>}
-    {error && (!inspectorOpen || focus.beside) && <div className="error-banner" role="alert">{error}</div>}
+    {error && (!inspectorOpen || focus.beside || side === "note") && <div className="error-banner" role="alert">{error}</div>}
     <div className="storyboard-strip">{items.length === 0 && !focus.beside && <div className="workspace-empty">No shots yet. Add a shot for what the player watches, and a play block for what the player does.</div>}
       {!focus.beside && visibleParts.map((part) => <section key={part.name} aria-label={part.name || "Shots"} className={view === "script" ? "script" : undefined}>{partHead(part)}
         {view === "script" ? part.items.map((item) => <ScriptRow key={item.id} item={item} root={root} talks={talks} free={freeTalks} script={script} characters={snapshot.characters} selected={selected?.id === item.id} playing={voicePlayer.playing} actions={actions} onSelect={() => select(item.id)} onEnlarge={(slot) => enlarge(item, slot)} onPictureFile={(file) => { setSelectedId(item.id); void setPicture(item, "picture", file); }} />)
@@ -435,7 +442,8 @@ export function StoryboardWorkspace({ snapshot, voices, facePictures, root, scen
       {focus.beside === "loose" && looseLines.length === 0 && <p className="storyboard-hint">Every line has its place.</p>}</div>
     {items.length > 0 && <PaceBar items={items} sceneName={scene.name} focusPart={focusedPart} onPart={(part) => onFocus({ sceneId: scene.id, part: focusedPart === part ? null : part })} onPlay={playScene} />}
   </main>
-    {!focus.beside && <StoryboardInspector item={selected} items={items} root={root} script={script} earlier={earlier} languages={[...new Set([language, reference])]} open={inspectorOpen} error={error} playing={voicePlayer.playing} actions={actions} onSave={(changes) => { if (selected) saveItem(selected, changes); }} onMove={(direction) => { if (selected) step(selected, direction); }} onRename={() => { if (selected) void rename(selected); }} onDelete={() => { if (selected) void remove(selected); }} onPicture={(slot, source) => { if (selected) void setPicture(selected, slot, source); }} onEnlarge={(slot) => { if (selected) enlarge(selected, slot); }} onText={saveText} onOpenLine={onOpenLine} onNewPart={() => { if (selected) void newPart(selected); }} onClose={() => onInspector(false)} />}
+    {!focus.beside && (side === "note" ? <NotePanel key={scene.id} scene={scene} references={snapshot.scenes.map((candidate) => candidate.beatRef)} root={root} part={selected?.part || focusedPart || null} partNames={parts.map((part) => part.name)} shotId={selected?.id ?? null} tabs={tabs} open={inspectorOpen} prompt={prompt} onLink={async (beatRef) => { await mutate("updateScene", { id: scene.id, beatRef }, () => true); }} />
+      : <StoryboardInspector item={selected} items={items} root={root} script={script} earlier={earlier} languages={[...new Set([language, reference])]} open={inspectorOpen} error={error} playing={voicePlayer.playing} actions={actions} tabs={tabs} onSave={(changes) => { if (selected) saveItem(selected, changes); }} onMove={(direction) => { if (selected) step(selected, direction); }} onRename={() => { if (selected) void rename(selected); }} onDelete={() => { if (selected) void remove(selected); }} onPicture={(slot, source) => { if (selected) void setPicture(selected, slot, source); }} onEnlarge={(slot) => { if (selected) enlarge(selected, slot); }} onText={saveText} onOpenLine={onOpenLine} onNewPart={() => { if (selected) void newPart(selected); }} />)}
     {large && enlarged && <LargePicture item={large} slot={enlarged.slot} items={visible} root={root} lines={linesOf(large)} onShow={enlarge} onClose={() => setEnlarged(null)} />}
     {film && <FilmPlayer {...film} root={root} book={book} onClose={() => setFilm(null)} />}</>;
 }

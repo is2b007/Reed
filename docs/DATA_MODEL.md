@@ -6,7 +6,9 @@
 
 - A project owns an ordered set of IETF BCP 47 language tags, a default writing language, cast, declared variables, database partitions, review baselines, and global version history. Reed ships an offline game-language catalog but permits custom and private-use tags.
 - A level is an optional organizational container.
-- A scene freezes its slug-derived Line-ID prefix and stores an external `beatRef`.
+- A scene freezes its slug-derived Line-ID prefix and stores an external `beatRef`: the path of its story note in the writer's notes folder, without the `.md` ending.
+- Story notes themselves are not in the database or the project. They are the writer's own Markdown files, such as an Obsidian vault, and stay the only copy. The desktop editor reads and writes those files through `@reed/core` (`notes.ts`), which refuses anything that is not a Markdown file inside the chosen folder. The folder is a setting of each computer. MCP, the CLI, and Remote Agent Access do not reach it.
+- Saving a note compares it with the file first. Changes to different paragraphs are put together; when both sides changed the same paragraph, the file is left alone, the writer's version is kept, and the editor asks. Replaced versions are kept in the application's own data folder. Everything that was not edited stays the same byte for byte.
 - A conversation maps one-to-one to a Pixel Crushers conversation and is an optimistic-concurrency aggregate.
 - A node is `start`, `line`, `choice`, or `group`. Text is stored separately per language so graph structure and content can change independently.
 - Links can target another conversation and store an explicit priority.

@@ -136,6 +136,10 @@ Use a focused reading column with speaker, text, and choices. Keep variable cont
 
 Show a scene as cards in reading order, grouped by part. Shots are watched and play blocks are played; tell them apart by label and shape as well as color. Keep the pace bar above the cards, with the longest unbroken stretch of watching named in words. The text of a line stays in the script: a card only points to it.
 
+### Story note
+
+The panel beside a scene has two sides: its story note and the details of the chosen shot. The note is long-form reading, so it uses Source Serif 4 and a wider panel. Choosing a shot goes to the paragraph named after its part, marked by a bar as well as a color. Only the paragraph being written shows its Markdown; everything around it stays as it reads. Never move the page while somebody is writing in it.
+
 ### Validation
 
 Lead with a severity-filtered issue list, not generic metric cards. Selecting an issue must jump to the exact node, field, language cell, variable, or Base ID range.

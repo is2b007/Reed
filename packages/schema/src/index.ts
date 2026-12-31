@@ -2,6 +2,7 @@ import { z } from "zod";
 import { GAME_LANGUAGE_CATALOG, canonicalizeLanguageCode, isLanguageCode } from "./languages.js";
 
 export * from "./languages.js";
+export * from "./notes.js";
 export * from "./storyboard.js";
 
 export const SCHEMA_VERSION = 1 as const;

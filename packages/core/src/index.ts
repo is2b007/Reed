@@ -4,6 +4,7 @@ export * from "./export.js";
 export * from "./faces.js";
 export * from "./game-export.js";
 export * from "./models.js";
+export * from "./notes.js";
 export * from "./paths.js";
 export * from "./pixel-crushers.js";
 export * from "./project.js";

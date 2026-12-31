@@ -3,12 +3,15 @@ import type {
   ConversationGraph,
   FacePictureRecord,
   MutationRecord,
+  NoteRecord,
+  NoteVersion,
   ProjectGitAutoSyncOutcome,
   ProjectGitCheckpointResult,
   ProjectGitHubStatus,
   ProjectGitStatus,
   ProjectPullRequestHandoff,
   ProjectSnapshot,
+  SaveNoteResult,
   SearchResult,
   StoryboardDrawingsResult,
   VoiceRecord,
@@ -52,6 +55,14 @@ export interface AutoSyncState extends AutoSyncSettings {
   lastRunAt?: string;
   lastOutcome?: ProjectGitAutoSyncOutcome | "error";
   message?: string;
+}
+/** The writer's story notes: Markdown files in a folder chosen on this computer, which other programs write in too. */
+export interface NotesState {
+  folder: string | null;
+  /** Every note by its path in the folder, without the ending. */
+  notes: string[];
+  /** The folder is an Obsidian vault, so a note can be opened there. */
+  obsidian: boolean;
 }
 export type MenuCommand =
   | { type: "new-project" | "open-project" | "show-home" | "close-project" | "preferences" | "check-updates" | "project-settings" | "focus-search" | "toggle-navigator" | "toggle-inspector" | "create-backup" }
@@ -100,6 +111,16 @@ export interface ReedDesktopApi {
   chooseVoice(): Promise<string | null>;
   /** Fetches pen drawings that Reed on a tablet sent, and puts them beside their shots. */
   takeInStoryboardDrawings(): Promise<StoryboardDrawingsResult>;
+  getNotes(): Promise<NotesState>;
+  /** Asks for the folder; null when the writer cancels. */
+  chooseNotesFolder(): Promise<NotesState | null>;
+  /** Null when there is no such note. */
+  readNote(name: string): Promise<NoteRecord | null>;
+  saveNote(input: { name: string; base: string; text: string; settled?: boolean }): Promise<SaveNoteResult>;
+  createNote(name: string, text: string): Promise<NoteRecord>;
+  openNote(name: string): Promise<void>;
+  listNoteVersions(name: string): Promise<NoteVersion[]>;
+  readNoteVersion(name: string, id: string): Promise<string>;
   /** Where a file dropped onto the window lives on disk; empty for anything that is not a file. */
   getDroppedFilePath(file: File): string;
   getReviewDiff(): Promise<MutationRecord[]>;
